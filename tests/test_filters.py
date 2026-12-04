@@ -4,6 +4,8 @@ import sys
 from datetime import datetime
 from unittest.mock import patch
 
+import pytest
+
 from meta_ads_collector.cli import build_filter_config, parse_args
 from meta_ads_collector.filters import FilterConfig, passes_filter
 from meta_ads_collector.models import (
@@ -575,17 +577,18 @@ class TestBuildFilterConfig:
             fc = build_filter_config(args)
             assert fc is not None
             assert fc.start_date == datetime(2024, 1, 1)
-            assert fc.end_date == datetime(2024, 12, 31)
+            # A date-only end bound covers that whole day (inclusive)
+            assert fc.end_date == datetime(2024, 12, 31, 23, 59, 59, 999999)
 
-    def test_invalid_date_format_ignored(self):
+    def test_invalid_date_format_rejected(self):
         with patch.object(sys, "argv", [
             "prog", "-o", "out.json",
             "--start-date", "not-a-date",
         ]):
             args = parse_args()
-            fc = build_filter_config(args)
-            # Invalid date should be None; if no other filters, returns None
-            assert fc is None
+            # An invalid date is an error, never a silently dropped filter
+            with pytest.raises(ValueError, match="Invalid --start-date format"):
+                build_filter_config(args)
 
     def test_media_type_uppercased(self):
         with patch.object(sys, "argv", [

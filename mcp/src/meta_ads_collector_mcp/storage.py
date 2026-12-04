@@ -226,9 +226,27 @@ class Store:
                 )
             ]
 
+    def settle_cancelled(self, job_id: str | None = None, db=None) -> None:
+        """Finish cancellations that no owner is left to acknowledge.
+
+        Cancelling a running job only sets its flag: the owner stops at its next safe boundary. An owner that
+        died never does, so once its lease has expired any surviving process records the job as CANCELLED.
+        Committed ads and the checkpoint stay as they are; a resume replays with deduplication.
+        """
+        if db is None:
+            with self.db() as connection:
+                return self.settle_cancelled(job_id, connection)
+        now = time.time()
+        db.execute(
+            """UPDATE jobs SET state='CANCELLED',owner=NULL,lease=0,updated=?
+            WHERE cancel=1 AND state='RUNNING' AND (owner IS NULL OR lease<?) AND (? IS NULL OR id=?)""",
+            (now, now, job_id, job_id),
+        )
+
     def control(self, job_id: str, action: str) -> None:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
+            self.settle_cancelled(job_id, db)
             row = db.execute("SELECT state,owner,lease FROM jobs WHERE id=?", (job_id,)).fetchone()
             if row is None:
                 raise MCPError("not_found", "Unknown job")
@@ -240,6 +258,8 @@ class Store:
                             updated=? WHERE id=?""",
                     (time.time(), job_id),
                 )
+                # A running job whose owner already died has nobody to stop it.
+                self.settle_cancelled(job_id, db)
             elif action == "resume":
                 if row[0] not in ("PAUSED", "CANCELLED", "FAILED"):
                     raise MCPError("invalid_state", "Only paused, cancelled or failed jobs can resume")
@@ -254,6 +274,7 @@ class Store:
     def delete(self, job_id: str) -> None:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
+            self.settle_cancelled(job_id, db)
             row = db.execute("SELECT state,owner,lease FROM jobs WHERE id=?", (job_id,)).fetchone()
             if row is None:
                 raise MCPError("not_found", "Unknown collection")

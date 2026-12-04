@@ -99,7 +99,12 @@ class Run:
         original = self.collector.client.search_ads
 
         def checkpointed(**kwargs):
-            self.check_budget()
+            try:
+                self.check_budget()
+            except BudgetReached:
+                # The core counts a page before it calls the transport. This page was never sent.
+                self.collector.stats["requests_made"] -= 1
+                raise
             if self.first:
                 if self.checkpoint:
                     kwargs["cursor"] = self.checkpoint.get("cursor")
@@ -167,6 +172,11 @@ class Run:
             raise BudgetReached("duration_limit")
 
     def on_event(self, event):
+        if isinstance(event.data.get("exception"), BudgetReached):
+            # The core reports whatever its transport raises as an error. A budget stop raised by the
+            # checkpoint wrapper is a limit, not an error: step() records it as budget_reached.
+            self.collector.stats["errors"] -= 1
+            return
         data = {}
         for key, value in event.data.items():
             if key == "ad":

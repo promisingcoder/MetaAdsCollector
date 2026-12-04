@@ -11,6 +11,7 @@ import logging
 import time
 from typing import Any, Callable
 
+from curl_cffi import CurlOpt
 from curl_cffi.requests import Session as CffiSession
 
 from .events import AD_COLLECTED, Event
@@ -51,6 +52,15 @@ class WebhookSender:
         self.timeout = timeout
         self._buffer: list[dict[str, Any]] = []
         self._session: Any = CffiSession(impersonate="chrome")
+
+    def _ignore_environment_proxy(self) -> None:
+        """Send directly even when the environment names a proxy.
+
+        Changes this sender's own session only (an empty libcurl proxy
+        option), never the process environment.  Used by the CLI for
+        ``--no-proxy``.
+        """
+        self._session.curl_options[CurlOpt.PROXY] = ""
 
     def send(self, data: dict[str, Any]) -> bool:
         """POST a single JSON payload to the webhook URL.

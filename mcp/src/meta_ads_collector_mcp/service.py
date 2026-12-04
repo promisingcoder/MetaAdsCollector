@@ -600,6 +600,7 @@ class Service:
             self.futures[job_id] = self.executor.submit(self.execute, job_id, 100, True)
 
     def tick(self):
+        self.store.settle_cancelled()
         self.store.due()
         with self.lock:
             self.futures = {key: future for key, future in self.futures.items() if not future.done()}

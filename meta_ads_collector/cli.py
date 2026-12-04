@@ -364,34 +364,71 @@ def map_sort(sort_by: str):
     return mapping.get(sort_by, MetaAdsCollector.SORT_IMPRESSIONS)
 
 
+def _parse_date_flag(flag: str, value: Optional[str], end_of_day: bool = False):
+    """Parse the value of ``--start-date`` / ``--end-date``.
+
+    A value with a time keeps exactly that time.  A date without a time
+    means the whole calendar day: midnight for a start bound, the last
+    microsecond of the day for an end bound (*end_of_day*), so that both
+    bounds are inclusive.
+
+    A trailing ``Z`` on a timestamp means UTC and is read as ``+00:00``
+    (``datetime.fromisoformat`` only does that itself from Python 3.11).
+
+    Returns ``None`` only when the flag was not given at all; an empty
+    value is an error.
+
+    Raises:
+        ValueError: If the value is empty or is not a real ISO 8601 date
+            or timestamp.
+    """
+    from datetime import date as _date
+    from datetime import datetime as _dt
+    from datetime import time as _time
+
+    if value is None:
+        return None
+    if not value:
+        raise ValueError(f"Invalid {flag} format: empty value (expected ISO 8601)")
+    whole_day = None
+    try:
+        day = _date.fromisoformat(value)
+        # Python 3.11+ takes ten characters such as "20240510TZ" for a date.
+        # A real date also reads as a timestamp: its own midnight.
+        if _dt.fromisoformat(value) == _dt.combine(day, _time.min):
+            whole_day = day
+    except ValueError:
+        pass
+    if whole_day is not None:
+        return _dt.combine(whole_day, _time.max if end_of_day else _time.min)
+
+    # One trailing "Z" is spelled "+00:00", the same on every Python version
+    utc_suffix = value.endswith("Z") and not value.endswith("ZZ")
+    try:
+        moment = _dt.fromisoformat(value[:-1] + "+00:00" if utc_suffix else value)
+    except ValueError:
+        moment = None
+    # "Z" belongs to a time: "2024-05-10Z" is not a timestamp
+    if moment is None or (utc_suffix and moment.tzinfo is None):
+        raise ValueError(f"Invalid {flag} format: {value} (expected ISO 8601)")
+    return moment
+
+
 def build_filter_config(args: argparse.Namespace):
     """Build a :class:`FilterConfig` from parsed CLI arguments.
 
     Returns:
         A :class:`FilterConfig` instance, or ``None`` if no filter
         flags were provided.
-    """
-    from datetime import datetime as _dt
 
+    Raises:
+        ValueError: If ``--start-date`` or ``--end-date`` is not a real
+            ISO 8601 date or timestamp.
+    """
     from .filters import FilterConfig
 
-    start_date = None
-    if args.start_date:
-        try:
-            start_date = _dt.fromisoformat(args.start_date)
-        except ValueError:
-            logging.getLogger(__name__).error(
-                "Invalid --start-date format: %s (expected ISO 8601)", args.start_date
-            )
-
-    end_date = None
-    if args.end_date:
-        try:
-            end_date = _dt.fromisoformat(args.end_date)
-        except ValueError:
-            logging.getLogger(__name__).error(
-                "Invalid --end-date format: %s (expected ISO 8601)", args.end_date
-            )
+    start_date = _parse_date_flag("--start-date", args.start_date)
+    end_date = _parse_date_flag("--end-date", args.end_date, end_of_day=True)
 
     media_type = None
     if args.media_type is not None:
@@ -507,6 +544,10 @@ def _run_search_pages(args: argparse.Namespace) -> int:
             rate_limit_delay=args.delay,
             timeout=args.timeout,
         ) as collector:
+            if args.no_proxy:
+                # Also ignore a proxy named by the environment (this client only)
+                collector.client._ignore_environment_proxy()
+
             pages = collector.search_pages(
                 query=args.search_pages,
                 country=args.country.upper(),
@@ -566,6 +607,13 @@ def main() -> int:
 
     logger = logging.getLogger(__name__)
 
+    # Reject an impossible date before any network request or export
+    try:
+        filter_config = build_filter_config(args)
+    except ValueError as e:
+        logger.error("%s", e)
+        return 1
+
     # --search-pages mode: search for pages and exit
     if args.search_pages:
         return _run_search_pages(args)
@@ -604,17 +652,24 @@ def main() -> int:
             timeout=args.timeout,
         ) as collector:
 
+            # --no-proxy also ignores a proxy named by the environment.  Only
+            # this run's own connections change, never the environment itself.
+            if args.no_proxy:
+                collector.client._ignore_environment_proxy()
+
             # Register webhook if requested
             webhook_url = getattr(args, "webhook_url", None)
             if webhook_url:
                 from .events import AD_COLLECTED
                 from .webhooks import WebhookSender
                 _sender = WebhookSender(url=webhook_url)
+                if args.no_proxy:
+                    _sender._ignore_environment_proxy()
                 collector.event_emitter.on(AD_COLLECTED, _sender.as_callback())
                 logger.info("Webhook registered: %s", webhook_url)
 
-            # Build filter config from CLI flags
-            fc = build_filter_config(args)
+            # Filter config built from CLI flags (validated before the collector was created)
+            fc = filter_config
 
             # Build deduplication tracker from CLI flags
             tracker = None

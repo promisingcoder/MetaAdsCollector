@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.3] - 2026-12-04
+
+### Fixed
+- CLI: `--no-proxy` now connects directly even when a proxy is set in the environment (`https_proxy`, `all_proxy`,
+  `http_proxy` and the upper-case forms libcurl reads). Before, libcurl still picked that proxy up. The flag applies
+  to the run's own connections only (the search, a session refresh, media downloads and the webhook); the process
+  environment is not changed, and other clients in the same process still follow it.
+- CLI: an invalid or empty `--start-date` / `--end-date` (for example `2024-02-30`, or `--end-date=`) now stops the
+  run with exit code 1 before any request is sent or any export, state or report file is written, also with
+  `--search-pages`. Before, an invalid value was only logged, the date filter was dropped and the export still
+  finished with exit code 0; an empty value, and any date given with `--search-pages` (where dates have no effect),
+  was ignored without a message.
+- CLI: a date-only `--end-date` such as `2024-05-10` now includes the whole day. Before, it meant midnight at the
+  start of that day, so ads that started later that day were left out. A value with a time keeps exactly that time.
+- CLI: a timestamp ending in `Z` (`2024-05-10T12:00:00Z`) is now accepted on Python 3.9 and 3.10 as well, with the
+  same meaning as `+00:00`.
+- MCP server: a cancelled job whose worker process was dead, or died before it stopped the job, stayed `RUNNING`
+  and could be neither resumed nor deleted. It now becomes `CANCELLED` once the worker's lease has expired, keeps
+  its saved ads and its checkpoint, and can be resumed or deleted.
+- MCP server: a search stopped by its request or time budget (`max_requests`, `max_seconds`) before its next page
+  was sent reported one request and one error more than were really made, and recorded an `error_occurred` event.
+  The request that was not sent and the false error are no longer counted or recorded.
+
 ## [1.7.2] - 2026-11-10
 
 ### Changed

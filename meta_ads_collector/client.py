@@ -14,6 +14,7 @@ import time
 from typing import Any, Optional, Union
 from urllib.parse import quote
 
+from curl_cffi import CurlOpt
 from curl_cffi.requests import Session as CffiSession
 from curl_cffi.requests.exceptions import RequestException as CffiRequestException
 
@@ -33,6 +34,7 @@ from .constants import (
 from .exceptions import (
     AuthenticationError,
     MetaAdsError,
+    ProxyError,
     RateLimitError,
     SessionExpiredError,
 )
@@ -201,6 +203,8 @@ class MetaAdsClient:
         self._proxy_pool: Optional[ProxyPool] = None
         self._proxy_string: Optional[str] = None
         self._current_proxy: Optional[str] = None
+        # Set only by _ignore_environment_proxy() (the CLI's --no-proxy)
+        self._environment_proxy_ignored = False
 
         if isinstance(proxy, ProxyPool):
             self._proxy_pool = proxy
@@ -259,6 +263,27 @@ class MetaAdsClient:
             "https": proxy_url,
         }
         logger.info("Proxy configured")
+
+    def _ignore_environment_proxy(self) -> None:
+        """Connect directly even when the environment names a proxy.
+
+        With no proxy configured, libcurl reads ``http_proxy``,
+        ``https_proxy`` and ``all_proxy`` (either spelling) by itself.  An
+        empty proxy option on this client's own session switches that off
+        for this client only, including the sessions it creates on a
+        refresh.  The process environment is not read or changed, and every
+        other session in the process keeps following it.
+
+        Used by the CLI for ``--no-proxy``.
+
+        Raises:
+            ProxyError: If this client was given a proxy; the option would
+                override it.
+        """
+        if self._proxy_pool is not None or self._proxy_string:
+            raise ProxyError("A client with a configured proxy cannot ignore proxies")
+        self._environment_proxy_ignored = True
+        self.session.curl_options[CurlOpt.PROXY] = ""
 
     def _extract_tokens(self, html: str) -> dict[str, str]:
         """Extract required tokens from the Ad Library HTML page."""
@@ -564,6 +589,9 @@ class MetaAdsClient:
         # Re-configure proxy if it was set (single-proxy mode)
         if self._proxy_string:
             self._setup_proxy(self._proxy_string)
+        # The new session stays direct if the old one ignored the environment proxy
+        if self._environment_proxy_ignored:
+            self._ignore_environment_proxy()
         # Re-apply user-provided cookies (the new session has a fresh jar)
         self._apply_provided_cookies()
         # Proxy pool is re-applied per-request in _make_request
