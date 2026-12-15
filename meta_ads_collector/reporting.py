@@ -29,6 +29,18 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 
 
+def _search_counters() -> dict[str, int]:
+    """Create the initial counters for one synchronous or asynchronous search."""
+    return {
+        "requests_made": 0,
+        "ads_collected": 0,
+        "duplicates_skipped": 0,
+        "filtered_out": 0,
+        "pages_fetched": 0,
+        "errors": 0,
+    }
+
+
 @dataclass
 class CollectionReport:
     """Summary statistics from a collection run.
