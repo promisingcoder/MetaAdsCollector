@@ -159,6 +159,57 @@ def test_duration_budget_is_enforced_before_network(service, monkeypatch):
     assert run.step(1) == "LIMIT_REACHED"
 
 
+def test_interactive_search_cannot_be_picked_up_by_another_worker(service, monkeypatch):
+    calls = []
+
+    def page(self, **kwargs):
+        index = int(kwargs["cursor"] or 0)
+        calls.append(index)
+        return {"ads": [{"ad_archive_id": str(9100 + index)}]}, str(index + 1) if index < 2 else None
+
+    monkeypatch.setattr(MetaAdsClient, "search_ads", page)
+    worker = Service(service.store.directory)
+    execute = service.execute
+
+    def schedule_before_execution(job_id, amount):
+        # Force the scheduling window between committing the job and starting its first batch.
+        worker.tick()
+        for future in worker.futures.values():
+            future.result(timeout=10)
+        return execute(job_id, amount)
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(service, "execute", schedule_before_execution)
+            result = service.search(Search(query="qa", rate_limit_delay=0, jitter=0), batch_size=1)
+        job_id = result["result_set_id"]
+        assert calls == [0]
+        assert result["job"]["state"] == "PAUSED"
+        assert result["job"]["count"] == 1
+        assert result["continuation"] == job_id
+        assert job_id not in worker.futures
+        second = service.continue_search(job_id, 1)
+        assert [ad["id"] for ad in second["ads"]] == ["9101"]
+        assert calls == [0, 1]
+    finally:
+        worker.close()
+
+
+def test_background_search_remains_available_to_another_worker(service, monkeypatch):
+    monkeypatch.setattr(MetaAdsClient, "search_ads", lambda self, **kwargs: ({"ads": []}, None))
+    monkeypatch.setattr(service, "submit", lambda job_id: None)
+    result = service.search(Search(query="qa"), background=True)
+    job_id = result["result_set_id"]
+    assert result["job"]["state"] == "QUEUED"
+    worker = Service(service.store.directory)
+    try:
+        worker.tick()
+        worker.futures[job_id].result(timeout=10)
+        assert service.public_job(job_id)["state"] == "COMPLETED"
+    finally:
+        worker.close()
+
+
 def test_background_job_reaches_terminal_state(service, real_records, monkeypatch):
     captured_transport(monkeypatch, real_records)
     result = service.search(Search(query="nike", max_results=20, rate_limit_delay=0, jitter=0), background=True)

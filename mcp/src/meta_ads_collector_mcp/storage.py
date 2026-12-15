@@ -71,15 +71,18 @@ class Store:
         finally:
             db.close()
 
-    def create_job(self, spec: dict, schedule_id: str | None = None, db=None) -> str:
-        job_id = uuid.uuid4().hex
-        now = time.time()
+    def create_job(self, spec: dict, schedule_id: str | None = None, db=None, *, background: bool = True) -> str:
         if db is None:
             with self.db() as connection:
-                return self.create_job(spec, schedule_id, connection)
+                return self.create_job(spec, schedule_id, connection, background=background)
+        job_id = uuid.uuid4().hex
+        now = time.time()
+        # An unowned PAUSED job can be claimed by the interactive caller but is invisible
+        # to pending(). Never expose an interactive batch as QUEUED, even briefly.
+        state = "QUEUED" if background else "PAUSED"
         db.execute(
-            "INSERT INTO jobs(id,spec,state,created,updated,schedule_id) VALUES(?,?,'QUEUED',?,?,?)",
-            (job_id, dumps(spec), now, now, schedule_id),
+            "INSERT INTO jobs(id,spec,state,created,updated,schedule_id) VALUES(?,?,?,?,?,?)",
+            (job_id, dumps(spec), state, now, now, schedule_id),
         )
         return job_id
 
