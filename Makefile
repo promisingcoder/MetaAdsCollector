@@ -22,7 +22,7 @@ install:
 
 ## install-dev: Install with all development dependencies
 install-dev:
-	pip install -e ".[dev,async]"
+	pip install -e ".[dev]"
 
 ## test: Run the test suite
 test:
