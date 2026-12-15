@@ -395,7 +395,7 @@ class MetaAdsCollector:
                 retry_count = 0
                 max_retries = 3
                 response = None
-                response_error: MetaAdsError | None = None
+                response_error: Optional[MetaAdsError] = None
 
                 while retry_count < max_retries:
                     try:
