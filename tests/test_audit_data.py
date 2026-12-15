@@ -7,6 +7,9 @@ live suite; they do not establish that Meta currently returns each mutation.
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
+from meta_ads_collector.exports import ad_to_csv_row
 from meta_ads_collector.filters import FilterConfig, passes_filter
 from meta_ads_collector.models import Ad, ImpressionRange, SpendRange
 from tests.audit_meta_samples import CAPTURED_ADS
@@ -215,6 +218,40 @@ def test_documented_range_text_formats_keep_their_bounds():
 
     assert ad.impressions == ImpressionRange(lower_bound=1_000_000, upper_bound=None)
     assert ad.spend == SpendRange(lower_bound=9_000, upper_bound=10_000, currency=None)
+
+
+@pytest.mark.parametrize(("count", "cost", "lower", "upper"), [
+    ("<1K", "<$1K", None, 1_000),
+    ("<= 1,500", "<= $1,500", None, 1_500),
+    ("≤0", "≤$0", None, 0),
+    (">1M", ">$1M", 1_000_000, None),
+    (">= 1.5K", ">= $1.5K", 1_500, None),
+    ("≥0", "≥$0", 0, None),
+    ("5K+", "$5K+", 5_000, None),
+])
+def test_one_sided_metric_text_keeps_only_the_reported_bound(count, cost, lower, upper):
+    raw = _captured_ad_raw()
+    raw.update(impressions=count, reach=count, spend=cost, currency="USD")
+    ad = Ad.from_graphql_response(raw)
+    exported = ad.to_dict(include_raw=True)
+    row = ad_to_csv_row(ad)
+    for key in ("impressions", "reach", "spend"):
+        assert exported[key]["lower_bound"] == lower
+        assert exported[key]["upper_bound"] == upper
+        assert row[key + "_lower"] == ("" if lower is None else lower)
+        assert row[key + "_upper"] == ("" if upper is None else upper)
+        assert exported["raw_data"][key] == raw[key]
+    assert exported["spend"]["currency"] == "USD"
+
+
+def test_metric_text_fallback_and_explicit_bounds():
+    raw = _captured_ad_raw()
+    raw.update(impressions={"impressionsText": "<100"}, spend="$25", currency="USD")
+    ad = Ad.from_graphql_response(raw)
+    assert ad.impressions == ImpressionRange(None, 100)
+    assert ad.spend == SpendRange(25, 25, "USD")
+    raw["impressions"]["lower_bound"] = 0
+    assert Ad.from_graphql_response(raw).impressions == ImpressionRange(0, None)
 
 
 def test_ad_json_serialization_keeps_timestamp_offsets_and_raw_payload_on_request():
