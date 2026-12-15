@@ -7,10 +7,21 @@ import sqlite3
 import time
 import uuid
 from contextlib import contextmanager, suppress
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from meta_ads_collector.models import _parse_datetime
+
 from .schemas import Cancelled, MCPError
+
+
+def _start_microseconds(value: Any) -> int | None:
+    """Normalize the sort key only. SQLite's date functions round away sub-millisecond differences."""
+    instant = _parse_datetime(value)
+    if instant is None:
+        return None
+    return (instant - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(microseconds=1)
 
 
 def dumps(value: Any) -> str:
@@ -180,11 +191,17 @@ class Store:
     ) -> list[dict]:
         self.job(job_id)
         sql = "SELECT record FROM ads WHERE job_id=?" + (" AND newly_observed=1" if newly_only else "")
-        orders = {"collected": "rowid", "id": "ad_id", "start_date": "json_extract(record,'$.delivery_start_time')"}
+        orders = {
+            "collected": "rowid",
+            "id": "ad_id",
+            "start_date": "start_microseconds(json_extract(record,'$.delivery_start_time'))",
+        }
         if sort not in orders:
             raise MCPError("invalid_sort", "Unsupported saved-result sort")
         sql += " ORDER BY " + orders[sort] + (" DESC" if descending else " ASC") + ",ad_id LIMIT ? OFFSET ?"
         with self.db() as db:
+            if sort == "start_date":
+                db.create_function("start_microseconds", 1, _start_microseconds)
             return [json.loads(r[0]) for r in db.execute(sql, (job_id, limit if limit is not None else -1, offset))]
 
     def record(self, job_id: str, ad_id: str) -> dict:

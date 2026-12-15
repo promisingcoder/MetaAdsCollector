@@ -53,6 +53,40 @@ def test_saved_pagination_field_selection_and_sort(service, stored, real_records
     assert ids == sorted(ids, reverse=True)
 
 
+@pytest.mark.parametrize("descending", [False, True])
+@pytest.mark.parametrize("filtered", [False, True])
+def test_saved_start_date_sort_uses_instants_before_paging(service, real_records, descending, filtered):
+    starts = {
+        "1": "2024-01-01T01:00:00+03:00",  # 22:00 UTC on the previous day
+        "2": "2023-12-31T23:00:00+00:00",
+        "3": "2024-01-01T00:00:00-02:00",
+        "4": "2024-01-01T00:00:00+01:00",  # same instant as 2
+        "5": "2023-12-31T23:00:00.000001Z",
+        "6": None,
+    }
+    job = service.store.create_job(service.freeze(Search(query="local")))
+    assert service.store.claim(job, service.owner)
+    for ad_id in reversed(starts):
+        record = dict(real_records[0], id=ad_id, delivery_start_time=starts[ad_id])
+        service.store.save_ad(job, service.owner, record)
+    service.store.release(job, service.owner, "COMPLETED")
+
+    expected = ["3", "5", "2", "4", "1", "6"] if descending else ["6", "1", "2", "4", "5", "3"]
+    rows = []
+    offset = 0
+    for _ in range(3):
+        page = service.results(
+            job, offset=offset, limit=2, sort="start_date", descending=descending,
+            fields=["delivery_start_time"], filters=Filters() if filtered else None,
+        )
+        rows.extend(page["ads"])
+        offset = page["next_offset"]
+    assert offset is None
+    assert [row["id"] for row in rows] == expected
+    assert [row["delivery_start_time"] for row in rows] == [starts[key] for key in expected]
+    assert [row["id"] for row in service.results(job)["ads"]] == list(reversed(starts))
+
+
 def test_saved_strict_filters_do_not_requery_meta(service, stored, monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("Saved filtering must not access Meta")
