@@ -660,8 +660,8 @@ class MetaAdsCollector:
         collection.  This provides a single iterator interface for
         consumers who want both ad data and metadata events in one stream.
 
-        The stream ends after the ``collection_finished`` event has been
-        yielded.
+        If a fetch fails, the stream yields any remaining events, including
+        ``collection_finished``, before propagating the original exception.
 
         Args:
             query: Search query string.
@@ -716,21 +716,26 @@ class MetaAdsCollector:
                 dedup_tracker=dedup_tracker,
             )
 
-            for _ad in search_iter:
-                # Drain all events queued so far
+            def _drain() -> Iterator[tuple[str, dict[str, Any]]]:
                 while not event_queue.empty():
                     item = event_queue.get_nowait()
                     if item is _SENTINEL:
                         return
                     yield item
 
-            # After the generator is exhausted, drain remaining events
-            # (e.g. collection_finished emitted in the finally block)
-            while not event_queue.empty():
-                item = event_queue.get_nowait()
-                if item is _SENTINEL:
-                    return
-                yield item
+            while True:
+                try:
+                    next(search_iter)
+                except StopIteration:
+                    break
+                except Exception:
+                    # search() emits the error and final totals before it raises.
+                    # Drain those events without letting the finish sentinel swallow the error.
+                    yield from _drain()
+                    raise
+                yield from _drain()
+
+            yield from _drain()
 
         finally:
             # Clean up listeners
