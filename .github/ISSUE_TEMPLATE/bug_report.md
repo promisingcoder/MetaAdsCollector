@@ -6,45 +6,20 @@ labels: bug
 assignees: ""
 ---
 
-## Describe the bug
+## Problem
 
-A clear and concise description of what the bug is.
+<!-- What goes wrong, who is affected and why does it matter? -->
 
-## To reproduce
+## Evidence
 
-Steps to reproduce the behavior:
+<!-- Give the smallest offline reproduction and the actual result or error.
+Include the affected version or commit and relevant environment details.
+Redact credentials and private data. -->
 
-1. Install version `...`
-2. Run this code / command:
+## Acceptance criteria
 
-```python
-# Your code here
-```
+<!-- List the observable outcome, what must keep working and how to verify both.
+Identify any part that needs live extraction. -->
 
-or
-
-```bash
-# Your CLI command here
-```
-
-3. See error
-
-## Expected behavior
-
-What you expected to happen.
-
-## Actual behavior
-
-What actually happened. Include the full error message or traceback if applicable.
-
-## Environment
-
-- OS: [e.g., Windows 11, Ubuntu 22.04, macOS 14]
-- Python version: [e.g., 3.12.1]
-- meta-ads-collector version: [e.g., 1.0.0]
-- Using proxy: [yes/no]
-- Using async: [yes/no]
-
-## Additional context
-
-Add any other context about the problem here (log output, screenshots, etc.).
+**Pull request:** Pending
+<!-- Once the PR opens, replace Pending with a link to it. -->

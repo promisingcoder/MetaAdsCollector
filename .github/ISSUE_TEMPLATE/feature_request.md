@@ -8,18 +8,17 @@ assignees: ""
 
 ## Problem
 
-A clear and concise description of the problem this feature would solve.
+<!-- What is hard to do today, who needs it and why does it matter? -->
 
-Example: "I want to be able to ..."
+## Evidence
 
-## Proposed solution
+<!-- Give a concrete use case with sample input and the desired result.
+If a workaround exists, explain where it falls short. -->
 
-Describe the solution you'd like to see.
+## Acceptance criteria
 
-## Alternatives considered
+<!-- List the observable outcome, what must keep working and how to verify both.
+Identify any part that needs live extraction. -->
 
-Describe any alternative solutions or workarounds you've considered.
-
-## Additional context
-
-Any other context, examples, or references that would help understand the request.
+**Pull request:** Pending
+<!-- Once the PR opens, replace Pending with a link to it. -->

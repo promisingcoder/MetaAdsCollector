@@ -1,29 +1,30 @@
-## Summary
+<!-- Find or open one issue first. Replace NN with its number. Add this PR’s link to the issue once open.
+Use Closes #NN only when this PR fully resolves the issue and targets main. -->
+**Issue:** #NN
 
-Brief description of what this PR does.
+**Live extraction:**
 
-## Changes
+<!-- Enter one status with its reason or evidence.
+- Not needed — explain why extraction is unaffected.
+- Passed — link an authorized run on this revision and describe the real data and behavior verified.
+- Required but blocked — explain the blocker and the check still needed. Keep this PR in draft.
+-->
 
-- Change 1
-- Change 2
+<!-- Only for a temporary base, move the following line outside this comment and fill it in.
+**Temporary base:** Branch and revision, base PR, reason and any integration dependency.
+-->
 
-## Type of change
+## Change
 
-- [ ] Bug fix (non-breaking change that fixes an issue)
-- [ ] New feature (non-breaking change that adds functionality)
-- [ ] Breaking change (fix or feature that would cause existing functionality to change)
-- [ ] Documentation update
-- [ ] Refactoring (no functional changes)
+<!-- Explain what changed and why. Stay within the linked issue's scope.
+Flag breaking changes. Update relevant docs and record user-facing changes in CHANGELOG.md. -->
 
-## Checklist
+## Verification
 
-- [ ] My code follows the project's style guidelines (`ruff check .` passes)
-- [ ] I have added tests that cover my changes
-- [ ] All new and existing tests pass (`pytest` passes)
-- [ ] Type checking passes (`mypy meta_ads_collector/ --ignore-missing-imports`)
-- [ ] I have updated the documentation if needed
-- [ ] I have updated `CHANGELOG.md` if this is a user-facing change
+<!-- Describe how you tested the change and what you observed.
+Cover new behavior with tests. For a fix, show the regression failing before and passing after.
+Report relevant offline tests, Ruff and mypy results. Explain any gaps.
+Give the tested commit, link the CI run and note pending, failed or skipped jobs.
+Fixtures and skipped live jobs cannot verify live extraction. -->
 
-## Test plan
-
-How was this tested?
+**Review:** Leave open for Yossef. Keep auto-merge off.
