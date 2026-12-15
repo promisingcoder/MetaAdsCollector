@@ -40,6 +40,10 @@ python -m meta_ads_collector [OPTIONS]
 | `--page-size N` | Results per API request (max ~30) | `10` |
 | `--include-raw` | Include raw API response data in JSON output | `false` |
 
+Use a separate file for each of `--output`, `--report-file`, `--log-file` and `--state-file`. If two options
+point to the same file, the CLI names both options and exits with code 1 before writing or collecting anything.
+In `--search-pages` mode, only `--output` and `--log-file` are used.
+
 ### Filtering
 
 | Flag | Description |

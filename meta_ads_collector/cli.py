@@ -12,6 +12,7 @@ import logging
 import os
 import sys
 from collections.abc import Iterable
+from itertools import combinations
 from pathlib import Path
 from typing import Any, Optional
 
@@ -595,17 +596,39 @@ def _run_search_pages(args: argparse.Namespace) -> int:
         return 1
 
 
+def _validate_file_destinations(args: argparse.Namespace) -> None:
+    """Check only the files this mode will write, before opening any of them."""
+    destinations = {"--output": args.output, "--log-file": args.log_file}
+    if not args.search_pages:
+        destinations["--report-file"] = args.report_file
+        if args.state_file != ":memory:":
+            destinations["--state-file"] = args.state_file
+
+    paths = [(flag, Path(value)) for flag, value in destinations.items() if value]
+    for (first, path), (second, other) in combinations(paths, 2):
+        try:
+            # Compare file identities so existing hard links are caught too.
+            same = path.samefile(other)
+        except FileNotFoundError:
+            # New files can still share a target through relative paths or symlinks.
+            same = path.resolve() == other.resolve()
+        if same:
+            raise ValueError(f"{first} and {second} must refer to different files")
+
+
 def main() -> int:
     """Main entry point."""
     args = parse_args()
     log_level = "DEBUG" if args.verbose else "INFO"
-    _setup_logging(
-        level=log_level,
-        fmt=getattr(args, "log_format", "text"),
-        log_file=getattr(args, "log_file", None),
-    )
-
     logger = logging.getLogger(__name__)
+    try:
+        _validate_file_destinations(args)
+    except (OSError, RuntimeError, ValueError) as exc:
+        _setup_logging(level=log_level, fmt=args.log_format)
+        logger.error("Invalid file destinations: %s", exc)
+        return 1
+
+    _setup_logging(level=log_level, fmt=args.log_format, log_file=args.log_file)
 
     # Reject an impossible date before any network request or export
     try:
