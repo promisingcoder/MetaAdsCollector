@@ -76,7 +76,7 @@ Search for ads and yield results as an iterator.
 
 If a `progress_callback` raises, its exception propagates to the caller and the current ad is not counted or marked as seen.
 
-#### `collect(query, country, ad_type, status, search_type, page_ids, sort_by, max_results, page_size) -> list[Ad]`
+#### `collect(query, country, ad_type, status, search_type, page_ids, sort_by, max_results, page_size, filter_config, dedup_tracker, *, progress_callback=None) -> list[Ad]`
 
 Same as `search()` but returns all results as a list.
 

@@ -982,11 +982,14 @@ class MetaAdsCollector:
         page_size: int = 10,
         filter_config: Optional[FilterConfig] = None,
         dedup_tracker: Optional[DeduplicationTracker] = None,
+        *,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
     ) -> list[Ad]:
         """
         Collect ads and return as a list.
 
-        Same parameters as search(), but returns all results at once.
+        Pass progress_callback by keyword to receive the same progress updates
+        as search() while building the list.
         """
         return list(self.search(
             query=query,
@@ -998,6 +1001,7 @@ class MetaAdsCollector:
             sort_by=sort_by,
             max_results=max_results,
             page_size=page_size,
+            progress_callback=progress_callback,
             filter_config=filter_config,
             dedup_tracker=dedup_tracker,
         ))
