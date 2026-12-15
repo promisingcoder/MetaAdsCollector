@@ -515,11 +515,14 @@ class AsyncMetaAdsCollector:
         page_size: int = 10,
         filter_config: FilterConfig | None = None,
         dedup_tracker: DeduplicationTracker | None = None,
+        *,
+        progress_callback: Callable[[int, int], None] | None = None,
     ) -> list[Ad]:
         """Collect ads and return as a list (async version).
 
         Same parameters as sync
-        :meth:`~meta_ads_collector.collector.MetaAdsCollector.collect`.
+        :meth:`~meta_ads_collector.collector.MetaAdsCollector.collect`. The
+        keyword-only progress callback is synchronous, as in async search().
         """
         ads: list[Ad] = []
         async for ad in self.search(
@@ -532,6 +535,7 @@ class AsyncMetaAdsCollector:
             sort_by=sort_by,
             max_results=max_results,
             page_size=page_size,
+            progress_callback=progress_callback,
             filter_config=filter_config,
             dedup_tracker=dedup_tracker,
         ):
