@@ -12,10 +12,25 @@ from pathlib import Path
 
 import pytest
 from packaging.requirements import Requirement
+from packaging.version import Version
+
+try:
+    import tomllib
+except ImportError:  # Python 3.9 and 3.10
+    import tomli as tomllib
 
 
 def _floor(requirement):
     return next(spec.version for spec in requirement.specifier if spec.operator == ">=")
+
+
+def test_build_and_dev_setuptools_floors_support_spdx_licenses():
+    """The isolated and no-isolation builds must both accept the MIT expression."""
+    source = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    config = tomllib.loads(source.read_text(encoding="utf-8"))
+    for requirements in (config["build-system"]["requires"], config["project"]["optional-dependencies"]["dev"]):
+        backend, = [req for req in map(Requirement, requirements) if req.name == "setuptools"]
+        assert Version(_floor(backend)) >= Version("77.0.3")
 
 
 def test_documented_core_dependency_matches_the_installable_package():
