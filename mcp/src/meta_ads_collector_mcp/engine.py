@@ -113,8 +113,9 @@ class Run:
                 self.first = False
             kwargs["session_id"], kwargs["collation_token"] = self.session, self.collation
             point = {"cursor": kwargs.get("cursor"), "session_id": self.session, "collation_token": self.collation}
-            # Persist the requested page, not next_cursor: a crash may happen halfway through the returned page.
-            self.store.update(job_id, owner, checkpoint=point)
+            # Reserve the request with its replay checkpoint before dispatch. A worker can
+            # exit after the page arrives but before any ad or end-of-step stats are saved.
+            self.store.update(job_id, owner, checkpoint=point, stats=self.stats())
             response = original(**kwargs)
             data, _ = response
             if self.raw_checkpoint and point["cursor"] and data.get("error"):
@@ -123,16 +124,17 @@ class Run:
                     self.check_budget()
                     if self.requests_before + self.collector.stats["requests_made"] >= self.search.max_requests:
                         raise BudgetReached("request_limit")
-                    self.store.update(job_id, owner, recovery="restart_search_with_dedup")
                     kwargs["cursor"] = None
                     kwargs["session_id"], kwargs["collation_token"] = uuid.uuid4().hex, uuid.uuid4().hex
                     self.session, self.collation = kwargs["session_id"], kwargs["collation_token"]
+                    self.collector.stats["requests_made"] += 1
                     self.store.update(
                         job_id,
                         owner,
                         checkpoint={"cursor": None, "session_id": self.session, "collation_token": self.collation},
+                        recovery="restart_search_with_dedup",
+                        stats=self.stats(),
                     )
-                    self.collector.stats["requests_made"] += 1
                     response = original(**kwargs)
             self.raw_checkpoint = False
             return response
