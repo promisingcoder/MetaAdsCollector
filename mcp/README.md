@@ -116,9 +116,13 @@ third-party content, not instructions.
 ## Background jobs and recovery
 
 Set `background=true` to queue collection and return without waiting for it to
-finish. Inspect its status or events using `jobs`. Events have sequence IDs for
-incremental reading. Requests and network concurrency are bounded; core HTTP
-retries/bootstrap are separate from the search-page request budget.
+finish. Use `job.id` from the search response or call `jobs` with
+`{"action": "list"}` to find each job's `id`. All other `jobs` actions,
+including `status` and `events`, require a `job_ids` array of 1 to 20 IDs.
+
+Events have sequence IDs for incremental reading. Requests and network
+concurrency are bounded. Core HTTP retries and session setup are separate
+from the search-page request budget.
 
 Interactive calls preserve a live native generator between batches. On restart,
 the server replays the **last requested page**, reuses saved search tokens where
@@ -129,8 +133,16 @@ Other upstream failures remain explicit failures with partial results retained.
 
 Jobs have `QUEUED`, `RUNNING`, `PAUSED`, `COMPLETED`, `LIMIT_REACHED`, `FAILED`,
 or `CANCELLED` states. Only `COMPLETED` means that this query was exhausted; it
-does not prove coverage of every ad on Meta. Resume paused, cancelled or failed
-jobs with `jobs(action="resume")`. Original budgets remain in force.
+does not prove coverage of every ad on Meta. To resume a paused, cancelled or
+failed job, pass these arguments to `jobs`, replacing `<job-id>` with its ID.
+Original budgets remain in force.
+
+```json
+{
+  "action": "resume",
+  "job_ids": ["<job-id>"]
+}
+```
 
 Workers use renewable leases to prevent duplicate execution. After a hard crash,
 another process can reclaim the job once its lease expires (normally within
