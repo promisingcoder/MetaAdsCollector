@@ -9,6 +9,7 @@ import os
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from dataclasses import asdict
 from pathlib import Path
 from typing import Literal
@@ -485,6 +486,27 @@ class Service:
             result["webhook"] = {"delivered": successes, "failed": failures}
         return result
 
+    def _delete_jobs(self, job_ids: list[str]) -> None:
+        with ExitStack() as locks:
+            for job_id in sorted(set(job_ids)):
+                lock = self.job_lock(job_id)
+                if not lock.acquire(blocking=False):
+                    raise MCPError("job_active", "Cancel the job before deleting its results")
+                locks.callback(lock.release)
+
+            # Keep paused iterators usable if validation or the transaction fails.
+            with self.lock:
+                paused = {key: self.runs[key] for key in job_ids if key in self.runs}
+                self.store.delete_many(job_ids, paused_owners={key: run.owner for key, run in paused.items()})
+                for key in paused:
+                    del self.runs[key]
+            for run in paused.values():
+                try:
+                    run.discard()
+                except Exception as exc:
+                    # Deletion already committed. Continue cleaning up the other runs.
+                    logging.getLogger(__name__).warning("Deleted job cleanup failed: %s", redact(str(exc)))
+
     def jobs(
         self, action: str = "list", job_ids: list[str] | None = None, after: int = 0, limit: int = 50, offset: int = 0
     ) -> dict:
@@ -498,34 +520,24 @@ class Service:
             return {"jobs": [self.public_job(job_id) for job_id in job_ids]}
         if action == "events":
             return {"events": {job_id: self.store.events(job_id, after, limit) for job_id in job_ids}}
-        if action in ("cancel", "resume", "delete"):
+        if action == "delete":
+            self._delete_jobs(job_ids)
+            return {"action": action, "job_ids": job_ids}
+        if action in ("cancel", "resume"):
             for job_id in job_ids:
-                if action == "delete":
-                    lock = self.job_lock(job_id)
-                    if not lock.acquire(blocking=False):
-                        raise MCPError("job_active", "Cancel the job before deleting its results")
-                    try:
-                        with self.lock:
-                            run = self.runs.pop(job_id, None)
-                        if run:
-                            run.close("PAUSED")
-                    finally:
-                        lock.release()
-                    self.store.delete(job_id)
+                self.store.control(job_id, action)
+                if action == "resume":
+                    self.submit(job_id)
                 else:
-                    self.store.control(job_id, action)
-                    if action == "resume":
-                        self.submit(job_id)
-                    else:
-                        lock = self.job_lock(job_id)
-                        if lock.acquire(blocking=False):
-                            try:
-                                with self.lock:
-                                    run = self.runs.pop(job_id, None)
-                                if run:
-                                    run.close("CANCELLED")
-                            finally:
-                                lock.release()
+                    lock = self.job_lock(job_id)
+                    if lock.acquire(blocking=False):
+                        try:
+                            with self.lock:
+                                run = self.runs.pop(job_id, None)
+                            if run:
+                                run.close("CANCELLED")
+                        finally:
+                            lock.release()
             return {"action": action, "job_ids": job_ids}
         if action == "report":
             reports = []

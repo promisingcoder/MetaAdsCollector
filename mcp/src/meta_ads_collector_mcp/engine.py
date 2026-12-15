@@ -253,13 +253,26 @@ class Run:
             with suppress(MCPError):
                 self.store.update(self.job_id, self.owner, stats=self.stats())
         finally:
-            self.stop_heartbeat.set()
-            if self.thread:
-                self.thread.join(timeout=6)
-            self.collector.close()
-            self.tracker.close()
+            self._close_resources()
             self.store.release(self.job_id, self.owner, state)
         return state
+
+    def discard(self) -> None:
+        """Dispose of a paused iterator after its job has been deleted, without writing final events or stats."""
+        self.finished = True
+        for event_type in ALL_EVENT_TYPES:
+            self.collector.event_emitter.off(event_type, self.on_event)
+        try:
+            self.iterator.close()
+        finally:
+            self._close_resources()
+
+    def _close_resources(self) -> None:
+        self.stop_heartbeat.set()
+        if self.thread:
+            self.thread.join(timeout=6)
+        self.collector.close()
+        self.tracker.close()
 
 
 def available_fields() -> list[str]:

@@ -272,15 +272,26 @@ class Store:
                 raise MCPError("invalid_action", "Unsupported job action")
 
     def delete(self, job_id: str) -> None:
+        self.delete_many([job_id])
+
+    def delete_many(self, job_ids: list[str], *, paused_owners: dict[str, str] | None = None) -> None:
+        """Validate the entire batch under the same write lock as the cascading deletes."""
+        if len(set(job_ids)) != len(job_ids):
+            raise MCPError("invalid_input", "Provide each job ID only once")
+        paused_owners = paused_owners or {}
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
-            self.settle_cancelled(job_id, db)
-            row = db.execute("SELECT state,owner,lease FROM jobs WHERE id=?", (job_id,)).fetchone()
-            if row is None:
-                raise MCPError("not_found", "Unknown collection")
-            if row[0] in ("RUNNING", "QUEUED") or (row["owner"] and row["lease"] > time.time()):
-                raise MCPError("job_active", "Cancel the job before deleting its results")
-            db.execute("DELETE FROM jobs WHERE id=?", (job_id,))
+            for job_id in job_ids:
+                self.settle_cancelled(job_id, db)
+                row = db.execute("SELECT state,owner,lease FROM jobs WHERE id=?", (job_id,)).fetchone()
+                if row is None:
+                    raise MCPError("not_found", "Unknown collection")
+                # Only a paused iterator locked by this service may retain a live lease.
+                local_pause = row["state"] == "PAUSED" and row["owner"] == paused_owners.get(job_id)
+                leased = row["owner"] and row["lease"] > time.time()
+                if row["state"] in ("RUNNING", "QUEUED") or (leased and not local_pause):
+                    raise MCPError("job_active", "Cancel the job before deleting its results")
+            db.executemany("DELETE FROM jobs WHERE id=?", [(job_id,) for job_id in job_ids])
 
     def setting(self, key: str, value: str | None = None) -> str | None:
         with self.db() as db:
