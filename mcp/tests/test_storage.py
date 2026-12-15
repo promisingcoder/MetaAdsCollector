@@ -114,6 +114,70 @@ def test_monitor_does_not_overlap_and_coalesces_missed_runs(service):
     assert service.store.schedules()[0]["next_run"] > time.time()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("successor_state", ["QUEUED", "RUNNING", "PAUSED"])
+async def test_monitor_resume_rejects_pending_successor(service, monkeypatch, successor_state):
+    from meta_ads_collector_mcp.server import create_server
+
+    from mcp import Client
+
+    # Drive scheduling from a second connection and record submissions without starting a worker.
+    submitted = []
+    monkeypatch.setattr(service, "start", lambda: None)
+    monkeypatch.setattr(service, "submit", submitted.append)
+    worker = Store(service.store.directory)
+    service.monitoring("create", Schedule(name="research", search=Search(query="fixture")))
+    (first,) = worker.due()
+    assert worker.claim(first, "worker")
+    worker.update(first, "worker", error={"code": "test_failure"})
+    worker.release(first, "worker", "FAILED")
+    with worker.db() as db:
+        db.execute("UPDATE schedules SET next_run=0")
+    (second,) = worker.due()
+    if successor_state != "QUEUED":
+        assert worker.claim(second, "worker")
+        if successor_state == "PAUSED":
+            worker.release(second, "worker", "PAUSED")
+
+    async with Client(create_server(service)) as client:
+        result = await client.call_tool("jobs", {"action": "resume", "job_ids": [first]})
+        assert result.is_error
+        assert "job_active" in result.content[0].text
+        assert not submitted
+        assert worker.job(first)["state"] == "FAILED"
+        assert worker.job(first)["error"] == {"code": "test_failure"}
+        assert worker.job(second)["state"] == successor_state
+        assert worker.schedules()[0]["active_job"] == second
+
+
+def test_resuming_older_monitor_run_blocks_next_tick_until_retry_finishes(service):
+    store = service.store
+    worker = Store(store.directory)
+    schedule = Schedule(name="research", search=Search(query="fixture"))
+    monitor = service.monitoring("create", schedule)["schedule_id"]
+    (first,) = worker.due()
+    worker.control(first, "cancel")
+    with worker.db() as db:
+        db.execute("UPDATE schedules SET next_run=0")
+    (second,) = worker.due()
+    assert worker.claim(second, "worker")
+    worker.release(second, "worker", "COMPLETED")
+    with worker.db() as db:
+        db.execute("UPDATE schedules SET next_run=0")
+
+    store.control(first, "resume")
+    assert worker.schedules()[0]["active_job"] == first
+    other = service.monitoring("create", schedule)["schedule_id"]
+    (independent,) = worker.due()
+    assert worker.job(independent)["schedule_id"] == other
+    assert worker.claim(first, "worker")
+    assert not worker.due()
+    worker.release(first, "worker", "COMPLETED")
+    (successor,) = worker.due()
+    assert worker.job(successor)["schedule_id"] == monitor
+    assert not worker.due()
+
+
 def test_newly_observed_is_atomic_and_persistent(service, real_records):
     schedule_id = service.monitoring("create", Schedule(name="research", search=Search(query="nike")))["schedule_id"]
     jobs = []
