@@ -37,6 +37,8 @@ def extract_page_id_from_url(url: str) -> Optional[str]:
 
         https://www.facebook.com/ads/library/?...&view_all_page_id=123456
 
+      A detail link containing only an ad archive ID does not identify a page.
+
     * **Profile URLs** with ``id`` query parameter::
 
         https://www.facebook.com/profile.php?id=123456
@@ -91,20 +93,18 @@ def extract_page_id_from_url(url: str) -> Optional[str]:
     if view_all and view_all.isdigit():
         return view_all
 
+    path_parts = [part for part in parsed.path.split("/") if part]
+    # Ad Library detail links identify an ad, even when its ID looks like a
+    # profile ID. Only the explicit page parameter above identifies a page.
+    if [part.lower() for part in path_parts[:2]] == ["ads", "library"]:
+        return None
+
     # Profile URLs: id=123456
     profile_id = query_params.get("id", [None])[0]
     if profile_id and profile_id.isdigit():
         return profile_id
 
     # Strategy 2: Check the URL path for a numeric page ID
-    path = parsed.path.strip("/")
-
-    # Remove common path prefixes
-    # e.g., /ads/library/ -> ignore, we already checked query params
-    # /pages/category/PageName/123456 -> extract trailing numeric
-    # /p/PageName/123456 -> extract trailing numeric
-    path_parts = [p for p in path.split("/") if p]
-
     if not path_parts:
         return None
 

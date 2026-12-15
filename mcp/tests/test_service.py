@@ -43,6 +43,26 @@ def test_saved_views_preserve_identity_and_provenance(service, stored, real_reco
         assert "api_fields" not in result["ads"][0]
 
 
+@pytest.mark.asyncio
+async def test_advertisers_does_not_resolve_an_ad_source_url_as_a_page(service, stored):
+    from meta_ads_collector_mcp.server import create_server
+
+    from mcp import Client
+
+    async with Client(create_server(service)) as client:
+        results = await client.call_tool("results", {"result_set_id": stored, "limit": 1})
+        ad = results.structured_content["ads"][0]
+        assert ad["id"] != ad["page"]["id"]
+        detail = await client.call_tool("advertisers", {"url": ad["source_url"]})
+        assert detail.is_error
+        assert "unresolved_url" in detail.content[0].text
+
+        page_url = ad["source_url"] + "&view_all_page_id=" + ad["page"]["id"]
+        advertiser = await client.call_tool("advertisers", {"url": page_url})
+        assert not advertiser.is_error
+        assert advertiser.structured_content["pages"] == [{"page_id": ad["page"]["id"]}]
+
+
 def test_saved_pagination_field_selection_and_sort(service, stored, real_records):
     first = service.results(stored, limit=1, fields=["is_active"])
     assert first["next_offset"] == 1
