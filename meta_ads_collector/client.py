@@ -1232,6 +1232,8 @@ class MetaAdsClient:
         self,
         query: str,
         country: str = "US",
+        *,
+        raise_on_error: bool = False,
     ) -> list[dict[str, Any]]:
         """Search for pages in the Ad Library using the typeahead endpoint.
 
@@ -1243,12 +1245,13 @@ class MetaAdsClient:
         Args:
             query: The search string (e.g. a page name like "Coca-Cola").
             country: ISO 3166-1 alpha-2 country code (default ``"US"``).
+            raise_on_error: Raise on a failed lookup instead of returning an empty list.
 
         Returns:
             A list of raw dicts, one per matching page.  Each dict
             typically contains ``page_id``, ``page_name``,
             ``page_profile_uri``, ``page_profile_picture_url``, etc.
-            Returns an empty list on any error or if no matches are found.
+            Returns an empty list if no matches are found or, by default, on error.
         """
         if not self._initialized:
             self.initialize()
@@ -1257,6 +1260,8 @@ class MetaAdsClient:
         if self._is_session_stale():
             logger.info("Session is stale, refreshing before typeahead request...")
             if not self._refresh_session():
+                if raise_on_error:
+                    raise MetaAdsError("Failed to refresh stale session for typeahead")
                 logger.error("Failed to refresh stale session for typeahead")
                 return []
 
@@ -1289,6 +1294,8 @@ class MetaAdsClient:
             response = self._make_graphql_request(payload, headers)
 
             if response.status_code != 200:
+                if raise_on_error:
+                    raise MetaAdsError(f"Typeahead request failed with status {response.status_code}")
                 logger.error("Typeahead request failed: %d", response.status_code)
                 return []
 
@@ -1302,19 +1309,24 @@ class MetaAdsClient:
                 logger.warning("Typeahead response contained errors: %s", data["errors"])
                 # Fall through -- data may still have partial results
 
-            return self._parse_typeahead_response(data)
+            return self._parse_typeahead_response(data, raise_on_error=raise_on_error)
 
         except (json.JSONDecodeError, CffiRequestException) as exc:
+            if raise_on_error:
+                raise MetaAdsError("Typeahead request or JSON decoding failed") from exc
             logger.error("Typeahead search failed: %s", exc)
             return []
 
-    def _parse_typeahead_response(self, data: dict[str, Any]) -> list[dict[str, Any]]:
+    def _parse_typeahead_response(
+        self, data: dict[str, Any], *, raise_on_error: bool = False,
+    ) -> list[dict[str, Any]]:
         """Parse the typeahead GraphQL response into page dicts.
 
         Handles multiple possible response structures gracefully.
 
         Args:
             data: Parsed JSON response from the typeahead endpoint.
+            raise_on_error: Require a recognizable page result list.
 
         Returns:
             A list of page dicts.  Empty on failure.
@@ -1329,10 +1341,11 @@ class MetaAdsClient:
 
             # typeahead_suggestions can be a dict with page_results/keyword_results
             # or a list of page dicts, depending on the API version.
-            suggestions: list[dict[str, Any]] = []
+            # Keep missing/malformed results distinct from an explicit empty list.
+            suggestions: Optional[list[dict[str, Any]]] = None
             if isinstance(raw_suggestions, dict):
-                suggestions = raw_suggestions.get("page_results", [])
-            elif isinstance(raw_suggestions, list):
+                raw_suggestions = raw_suggestions.get("page_results")
+            if isinstance(raw_suggestions, list):
                 suggestions = raw_suggestions
 
             # Alternative camelCase structure
@@ -1343,8 +1356,9 @@ class MetaAdsClient:
                     .get("typeaheadSuggestions")
                 )
                 if isinstance(raw_alt, dict):
-                    suggestions = raw_alt.get("page_results", []) or raw_alt.get("pageResults", [])
-                elif isinstance(raw_alt, list):
+                    results = raw_alt.get("page_results")
+                    raw_alt = results or raw_alt.get("pageResults", results)
+                if isinstance(raw_alt, list):
                     suggestions = raw_alt
 
             # Another common pattern: suggestions wrapped in edges/nodes
@@ -1353,11 +1367,14 @@ class MetaAdsClient:
                     data.get("data", {})
                     .get("ad_library_main", {})
                     .get("typeahead_suggestions_connection", {})
-                    .get("edges", [])
+                    .get("edges")
                 )
-                suggestions = [edge.get("node", edge) for edge in edges]
+                if isinstance(edges, list):
+                    suggestions = [edge.get("node", edge) for edge in edges]
 
             if not suggestions:
+                if raise_on_error and (suggestions is None or data.get("errors")):
+                    raise ValueError("Missing or unsuccessful typeahead results")
                 logger.debug("No typeahead suggestions found in response")
                 return []
 
@@ -1408,10 +1425,14 @@ class MetaAdsClient:
                 if page["page_id"]:
                     pages.append(page)
 
+            if raise_on_error and not pages:
+                raise ValueError("No valid page IDs in typeahead results")
             logger.debug("Parsed %d pages from typeahead response", len(pages))
             return pages
 
         except Exception as exc:
+            if raise_on_error:
+                raise MetaAdsError("Failed to parse typeahead response") from exc
             logger.error("Failed to parse typeahead response: %s", exc)
             return []
 

@@ -27,7 +27,7 @@ python -m meta_ads_collector [OPTIONS]
 
 | Flag | Description |
 |---|---|
-| `--search-pages QUERY` | Search for pages by name, print results and exit |
+| `--search-pages QUERY` | Search for pages by name, print results and exit. With `-o`, write a JSON array, including `[]` for no matches. A failed lookup exits nonzero and preserves the previous file. |
 | `--page-url URL` | Collect ads from a Facebook page identified by URL |
 | `--page-name NAME` | Search for a page by name, then collect its ads |
 
