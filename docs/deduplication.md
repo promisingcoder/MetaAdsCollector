@@ -1,6 +1,6 @@
 # Deduplication Guide
 
-`DeduplicationTracker` skips ad IDs already recorded by that tracker. It supports in-memory tracking for one process and persistent SQLite-backed tracking across runs. It does not deduplicate across separate database files or different tracker instances.
+`DeduplicationTracker` lets a search skip ad IDs it has seen before. Each in-memory tracker starts empty. Persistent trackers reuse saved IDs when they open the same SQLite file. Use separate files for independent searches.
 
 ## In-memory mode
 
@@ -20,7 +20,7 @@ print(f"Unique ads: {tracker.count()}")
 
 ## Persistent mode
 
-State is stored in a SQLite database file. Survives across process restarts.
+Use the same `db_path` on each run. If you use a relative path, start from the same working directory so it points to the same file.
 
 ```python
 from meta_ads_collector import MetaAdsCollector, DeduplicationTracker
@@ -36,6 +36,7 @@ tracker.close()
 ```
 
 The SQLite database contains two tables:
+
 - `seen_ads` -- maps ad IDs to their first-seen timestamp
 - `collection_runs` -- records the timestamp of each completed collection run
 
@@ -92,7 +93,7 @@ persistent_tracker = DeduplicationTracker(mode="persistent", db_path="state.db")
 | `load()` | Load state from disk (persistent mode only; no-op for memory) |
 | `count()` | Number of unique ad IDs tracked |
 | `clear()` | Remove all tracked state |
-| `close()` | Close the database connection (persistent mode) |
+| `close()` | Close the database connection. Call `save()` first to commit manual changes. |
 
 ### Context manager
 
@@ -103,5 +104,8 @@ from meta_ads_collector import DeduplicationTracker
 
 with DeduplicationTracker(mode="persistent", db_path="state.db") as tracker:
     tracker.mark_seen("12345")
-    # Automatically saves and closes on exit
+
+# Exiting the first block saves the ID and closes the connection.
+with DeduplicationTracker(mode="persistent", db_path="state.db") as reopened:
+    assert reopened.has_seen("12345")
 ```
