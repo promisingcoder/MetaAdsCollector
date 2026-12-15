@@ -2,14 +2,19 @@
 
 from unittest.mock import MagicMock
 
+import pytest
+
 from meta_ads_collector.collector import MetaAdsCollector
 from meta_ads_collector.events import (
     AD_COLLECTED,
+    ALL_EVENT_TYPES,
     COLLECTION_FINISHED,
     COLLECTION_STARTED,
+    ERROR_OCCURRED,
     PAGE_FETCHED,
     EventEmitter,
 )
+from meta_ads_collector.exceptions import MetaAdsError
 from meta_ads_collector.models import Ad
 
 # ---------------------------------------------------------------------------
@@ -171,6 +176,37 @@ class TestStream:
 
         # Ensure listeners are removed after
         assert not collector.event_emitter.has_listeners(AD_COLLECTED)
+
+    @pytest.mark.parametrize("after_ad", [False, True])
+    def test_stream_preserves_events_before_raising_fetch_error(self, after_ad):
+        collector = _make_collector()
+        failure = MetaAdsError("synthetic fetch failure")
+        page = ({"ads": [{"ad_archive_id": "ad-1"}]}, "cursor-1")
+        collector.client.search_ads.side_effect = [page, failure] if after_ad else [failure]
+
+        events = []
+        with pytest.raises(MetaAdsError) as caught:
+            for event in collector.stream(query="test"):
+                events.append(event)
+
+        assert caught.value is failure
+        expected = [COLLECTION_STARTED]
+        if after_ad:
+            expected.extend([PAGE_FETCHED, AD_COLLECTED])
+        assert [kind for kind, _ in events] == [*expected, ERROR_OCCURRED, COLLECTION_FINISHED]
+        assert events[-2][1]["exception"] is failure
+        assert events[-1][1]["total_ads"] == int(after_ad)
+        assert events[-1][1]["total_pages"] == int(after_ad)
+        assert collector.client.search_ads.call_count == 1 + int(after_ad)
+        assert not any(collector.event_emitter.has_listeners(kind) for kind in ALL_EVENT_TYPES)
+
+    def test_closing_stream_during_failure_drain_removes_listeners(self):
+        collector = _make_collector()
+        collector.client.search_ads.side_effect = MetaAdsError("synthetic fetch failure")
+        stream = collector.stream(query="test")
+        assert next(stream)[0] == COLLECTION_STARTED
+        stream.close()
+        assert not any(collector.event_emitter.has_listeners(kind) for kind in ALL_EVENT_TYPES)
 
     def test_stream_with_pagination(self):
         collector = _make_collector()
