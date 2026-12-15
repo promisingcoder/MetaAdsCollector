@@ -551,13 +551,14 @@ def _run_search_pages(args: argparse.Namespace) -> int:
             pages = collector.search_pages(
                 query=args.search_pages,
                 country=args.country.upper(),
+                raise_on_error=bool(args.output),
             )
 
             if not pages:
                 _console_print(f"No pages found for query: {args.search_pages!r}")
-                return 0
+            else:
+                _console_print(f"Found {len(pages)} page(s):\n")
 
-            _console_print(f"Found {len(pages)} page(s):\n")
             for page in pages:
                 _console_print(f"  Page ID:  {page.page_id}")
                 _console_print(f"  Name:     {page.page_name}")

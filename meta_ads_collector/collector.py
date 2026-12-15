@@ -159,6 +159,8 @@ class MetaAdsCollector:
         self,
         query: str,
         country: str = "US",
+        *,
+        raise_on_error: bool = False,
     ) -> list[PageSearchResult]:
         """Search for Facebook pages by name using the typeahead endpoint.
 
@@ -169,12 +171,17 @@ class MetaAdsCollector:
         Args:
             query: The page name or search string (e.g. "Coca-Cola").
             country: ISO 3166-1 alpha-2 country code (default ``"US"``).
+            raise_on_error: Raise on a failed lookup so callers can distinguish
+                it from a successful search without matches.
 
         Returns:
             A list of :class:`PageSearchResult` objects. Returns an empty
-            list when no matches are found or on error.
+            list when no matches are found or, by default, on error.
         """
-        raw_pages = self.client.search_pages(query=query, country=country)
+        if raise_on_error:
+            raw_pages = self.client.search_pages(query=query, country=country, raise_on_error=True)
+        else:
+            raw_pages = self.client.search_pages(query=query, country=country)
 
         results: list[PageSearchResult] = []
         for page_data in raw_pages:
@@ -195,6 +202,8 @@ class MetaAdsCollector:
                 logger.warning("Failed to parse page search result: %s", exc)
                 continue
 
+        if raise_on_error and raw_pages and not results:
+            raise MetaAdsError("No valid page search results")
         return results
 
     def collect_by_page_id(

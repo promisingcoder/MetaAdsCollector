@@ -2,9 +2,12 @@
 
 import json
 import sys
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from meta_ads_collector.cli import parse_args
+import pytest
+
+from meta_ads_collector.cli import main, parse_args
 from meta_ads_collector.client import MetaAdsClient
 from meta_ads_collector.collector import MetaAdsCollector
 from meta_ads_collector.models import PageSearchResult
@@ -340,6 +343,80 @@ class TestCollectorSearchPages:
 # ---------------------------------------------------------------------------
 
 class TestSearchPagesCLI:
+    @pytest.fixture
+    def search(self, monkeypatch):
+        """Exercise the CLI and both parsing layers using a local response."""
+        monkeypatch.setattr(MetaAdsClient, "initialize", lambda self: True)
+        monkeypatch.setattr(MetaAdsClient, "_is_session_stale", lambda self: False)
+        monkeypatch.setattr(MetaAdsClient, "_make_request", lambda *a, **kw: pytest.fail("unexpected HTTP request"))
+
+        def run(output, payload, status=200):
+            def request(*args, **kwargs):
+                if isinstance(payload, Exception):
+                    raise payload
+                return SimpleNamespace(status_code=status, text=payload)
+
+            monkeypatch.setattr(MetaAdsClient, "_make_graphql_request", request)
+            argv = ["prog", "--search-pages", "Example"]
+            if output is not None:
+                argv.extend(["-o", str(output)])
+            monkeypatch.setattr(sys, "argv", argv)
+            return main()
+
+        return run
+
+    @pytest.mark.parametrize("data", [
+        {"ad_library_main": {"typeahead_suggestions": []}},
+        {"ad_library_main": {"typeahead_suggestions": {"page_results": []}}},
+        {"adLibraryMain": {"typeaheadSuggestions": {"page_results": []}}},
+        {"adLibraryMain": {"typeaheadSuggestions": {"pageResults": []}}},
+        {"ad_library_main": {"typeahead_suggestions_connection": {"edges": []}}},
+    ])
+    def test_empty_results_create_and_replace_json(self, search, tmp_path, capsys, data):
+        output = tmp_path / "nested" / "pages.json"
+        payload = json.dumps({"data": data})
+        assert search(output, payload) == 0
+        assert json.loads(output.read_text(encoding="utf-8")) == []
+        assert "No pages found" in capsys.readouterr().out
+        output.write_text('[{"page_id": "old"}]', encoding="utf-8")
+        assert search(output, payload) == 0
+        assert json.loads(output.read_text(encoding="utf-8")) == []
+
+    def test_nonempty_results_still_export(self, search, tmp_path):
+        output = tmp_path / "pages.json"
+        page = {"page_id": "17", "page_name": "Example", "page_profile_uri": "https://example.org/page"}
+        assert search(output, json.dumps({"data": {"ad_library_main": {"typeahead_suggestions": [page]}}})) == 0
+        assert json.loads(output.read_text(encoding="utf-8")) == [PageSearchResult(**page).to_dict()]
+
+    @pytest.mark.parametrize(("status", "payload"), [
+        (500, "{}"),
+        (200, "invalid JSON"),
+        (200, '{"data": {}}'),
+        (200, '{"data": {"ad_library_main": {"typeahead_suggestions": {"keyword_results": []}}}}'),
+        (200, '{"data": {"ad_library_main": {"typeahead_suggestions": [{}]}}}'),
+        (200, '{"errors": [{"message": "failed"}], "data": {"ad_library_main": {"typeahead_suggestions": []}}}'),
+    ])
+    def test_failed_lookup_preserves_previous_results(self, search, tmp_path, capsys, status, payload):
+        output = tmp_path / "pages.json"
+        output.write_bytes(b"previous results")
+        assert search(output, payload, status) == 1
+        assert output.read_bytes() == b"previous results"
+        assert "No pages found" not in capsys.readouterr().out
+
+    @pytest.mark.parametrize("stale", [True, False])
+    def test_transport_failure_preserves_file_and_console_behavior(self, search, tmp_path, monkeypatch, capsys, stale):
+        from curl_cffi.requests.exceptions import ConnectionError as CffiConnectionError
+
+        monkeypatch.setattr(MetaAdsClient, "_is_session_stale", lambda self: stale)
+        monkeypatch.setattr(MetaAdsClient, "_refresh_session", lambda self: False)
+        output = tmp_path / "pages.json"
+        output.write_bytes(b"previous results")
+        assert search(output, CffiConnectionError("offline")) == 1
+        assert output.read_bytes() == b"previous results"
+        assert "No pages found" not in capsys.readouterr().out
+        assert search(None, CffiConnectionError("offline")) == 0
+        assert "No pages found" in capsys.readouterr().out
+
     def test_search_pages_flag_parsed(self):
         with patch.object(sys, "argv", ["prog", "--search-pages", "Coca-Cola"]):
             args = parse_args()
