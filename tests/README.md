@@ -77,11 +77,16 @@ python -m pytest tests/test_audit_live_io.py --run-integration -k "relative_medi
 
 `test_ci_configuration.py` reads the actual workflow files, including their
 copies from source distributions during installed-wheel verification.
+Live jobs require a manual dispatch and explicit authorization. See the
+[contributing guide](../docs/contributing.md#authorized-live-checks) for the distinction
+between running CI and publishing a package.
 
 | Test | Required behavior |
 | --- | --- |
 | `test_every_branch_push_runs_ci_but_tag_push_does_not_duplicate_release_ci` | Every branch push, including main, triggers CI; tag pushes do not create another copy |
-| `test_published_releases_keep_full_validation_and_private_proxy_forwarding` | A published release runs full reusable CI with the private proxy secret before publication |
+| `test_live_jobs_require_explicit_manual_authorization` | Each live job requires a manual dispatch and the default-off authorization input |
+| `test_offline_checks_stay_independent_of_live_jobs` | Routine jobs run without live prerequisites or proxy secrets |
+| `test_publication_requires_authorized_live_validation` | GitHub releases validate offline. Only an authorized manual publication can run live validation, upload and verify the package |
 | `test_live_failures_remain_blocking_and_mcp_live_runs_after_core_live` | Actual Meta failures block CI; MCP live tests follow core live tests |
 | `test_public_package_verification_includes_core_and_mcp_live_tests` | Published artifacts are independently checked against real Meta through both core and MCP |
 

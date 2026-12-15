@@ -69,21 +69,28 @@ markers = [
 
 Integration tests marked with `@pytest.mark.integration` are skipped by default. They contact Meta when enabled, require network access, and may fail if Meta changes or blocks its internal endpoints. To opt in, use `python -m pytest --run-integration` or set `RUN_INTEGRATION_TESTS=1`.
 
-### Checks on every push
+### Branch pushes and pull requests
 
-CI runs the regression suite on Python 3.9–3.14 on Linux and Python 3.12 on Windows. It builds and checks the wheel/source archive, tests the installed wheel outside the checkout, and repeats the regressions with the exact declared curl-cffi minimum.
+CI runs lint, type checks, core and MCP regressions, and distribution checks without contacting Meta. The core matrix covers Python 3.9–3.14 on Linux and Python 3.12 on Windows. It tests the installed wheel outside the checkout and repeats the regressions with the exact declared curl-cffi minimum. The four live jobs are skipped, including on PRs from forks.
 
-The blocking live job uses the built wheel against real Meta ads, including pagination, field fidelity, exports, media, and authenticated/rotating local forwarding proxies. The forwarding proxies tunnel to Meta; they do not supply fabricated responses. Network or Meta changes can fail this job and are visible in the uploaded JUnit results. Missing optional data is reported as unverified rather than assumed to work.
+### Authorized live checks
+
+For a live run, select **Actions → CI → Run workflow** on a trusted ref and check the authorization box only with permission for live Meta access and any associated costs. Leaving it unchecked runs the offline checks. Live jobs use the built wheel and remain blocking when selected. The CI workflow cannot publish packages.
+
+These guards apply to revisions that contain them. Update older branches before pushing. Re-running an old workflow can repeat its original live requests.
 
 Live GitHub CI requires a working upstream proxy configured as the private GitHub Actions secret `METAADS_CI_PROXY`. Tests use it for actual Meta/CDN requests, including the upstream leg of the local proxy transport checks. Apify proxies use one persistent session per test run. Credentials belong only in the secret, never in a workflow, fixture, or committed file. The bounded connectivity check fails before the full workload when Meta refuses access.
 
-Publishing reuses all CI checks before uploading the tested artifacts with PyPI Trusted Publishing. The final job downloads hash-verified public PyPI artifacts and repeats minimum-dependency and live checks. No PyPI token belongs in the repository.
+### Publishing
+
+Publishing a GitHub release triggers offline validation only. For a separately approved PyPI release, dispatch **Publish to PyPI** on the intended release ref with `authorize_live_and_publish` enabled. This requires authorization for both live checks and publication. All CI checks must pass before Trusted Publishing uploads the tested artifacts. The final job verifies the public package, including the live core and MCP checks. Leaving the box unchecked skips both upload and post-publication verification.
+
+### Local distribution checks
 
 ```bash
 python -m build
 python scripts/check_distribution.py
 python scripts/check_distribution.py --minimum
-python scripts/check_distribution.py --live
 ```
 
 ## Code Style
@@ -211,7 +218,7 @@ meta-ads-collector/
    - Type of change (bug fix, feature, refactor, docs)
    - Checklist: ruff passes, tests pass, mypy passes, docs updated, CHANGELOG updated
    - Test plan
-4. Wait for CI to pass (Python 3.9–3.14, Windows, linting, type checking, distribution checks, and actual Meta integration tests).
+4. Wait for the offline CI checks to pass. Live tests require a separate authorized run.
 5. Address any review feedback.
 
 ## Commit Messages
