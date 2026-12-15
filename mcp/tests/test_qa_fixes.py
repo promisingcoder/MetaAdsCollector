@@ -234,6 +234,53 @@ def assert_one_request_and_no_error(service, job_id, calls, count):
     assert service.jobs("report", [job_id])["reports"][0]["report"]["errors"] == 0
 
 
+@pytest.mark.parametrize("expired_cursor", [False, True])
+def test_recovery_keeps_request_budget_before_first_ad_commit(service, tmp_path, monkeypatch, expired_cursor):
+    # Save exactly the database another worker would see after a crash at the first insert.
+    recovered = Service(tmp_path / "recovered")
+    save = service.store.save_ad
+
+    def snapshot_then_save(*args):
+        with service.store.db() as source, recovered.store.db() as target:
+            source.backup(target)
+        return save(*args)
+
+    monkeypatch.setattr(service.store, "save_ad", snapshot_then_save)
+    calls = []
+
+    def page(self, **kwargs):
+        calls.append(kwargs["cursor"])
+        if kwargs["cursor"]:
+            return {"error": "Expired cursor"}, None
+        return {"ads": [synthetic_row(1)]}, None
+
+    monkeypatch.setattr(MetaAdsClient, "search_ads", page)
+    # A saved cursor costs one earlier request, one replay and one restart.
+    cap = 3 if expired_cursor else 1
+    job_id = service.store.create_job(service.freeze(spec(max_requests=cap)))
+    if expired_cursor:
+        assert service.store.claim(job_id, CRASHED)
+        service.store.update(job_id, CRASHED, checkpoint=CHECKPOINT, stats={"requests_made": 1})
+        service.store.release(job_id, CRASHED, "QUEUED")
+    try:
+        service.execute(job_id, 8)
+        assert stored_ids(service, job_id) == ["9101"]
+        assert stored_ids(recovered, job_id) == []
+        lease_expires(recovered, job_id)
+        recovered.tick()
+        recovered.futures[job_id].result(timeout=10)
+        job = recovered.public_job(job_id)
+        assert calls == (["1", None] if expired_cursor else [None])
+        assert job["state"] == "LIMIT_REACHED"
+        assert job["stats"]["requests_made"] == cap
+        assert job["stats"]["errors"] == 0
+        assert job["count"] == 0
+        assert kinds(recovered, job_id).count("budget_reached") == 1
+        assert "error_occurred" not in kinds(recovered, job_id)
+    finally:
+        recovered.close()
+
+
 def test_request_budget_counts_only_the_request_that_was_sent(service, monkeypatch):
     calls = synthetic_transport(monkeypatch)
     result = service.search(spec(max_requests=1), batch_size=8)
