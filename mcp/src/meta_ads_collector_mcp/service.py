@@ -216,7 +216,7 @@ class Service:
     def search(self, search: Search, batch_size: int = 20, background: bool = False) -> dict:
         if not 1 <= batch_size <= 100:
             raise MCPError("invalid_input", "Batch size must be between 1 and 100")
-        job_id = self.store.create_job(self.freeze(search))
+        job_id = self.store.create_job(self.freeze(search), background=background)
         if background:
             self.submit(job_id)
         else:
