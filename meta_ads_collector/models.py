@@ -65,8 +65,8 @@ def _as_list(value: Any) -> list[Any]:
     return list(value) if isinstance(value, (list, tuple)) else [value]
 
 
-def _parse_spend_string(text: str) -> tuple[int | None, int | None]:
-    """Parse a spend string like '$9K-$10K' into (lower, upper) ints."""
+def _parse_metric_text(text: str, *, exact_single: bool) -> tuple[int | None, int | None]:
+    """Preserve the reported threshold without inventing the opposite bound."""
     multipliers = {"K": 1_000, "M": 1_000_000, "B": 1_000_000_000}
     parts = _re.findall(r'[\d,.]+[KMB]?', text)
     values: list[int] = []
@@ -84,32 +84,21 @@ def _parse_spend_string(text: str) -> tuple[int | None, int | None]:
     if len(values) >= 2:
         return values[0], values[1]
     if len(values) == 1:
-        return values[0], values[0]
+        if "<" in text or "≤" in text:
+            return None, values[0]
+        if ">" in text or "≥" in text or text.rstrip().endswith("+"):
+            return values[0], None
+        # Unqualified spend is an amount. A lone count retains its lower-bound meaning.
+        return values[0], values[0] if exact_single else None
     return None, None
+
+
+def _parse_spend_string(text: str) -> tuple[int | None, int | None]:
+    return _parse_metric_text(text, exact_single=True)
 
 
 def _parse_impression_text(text: str) -> tuple[int | None, int | None]:
-    """Parse an impression text like '>1M' or '1K-5K' into (lower, upper)."""
-    multipliers = {"K": 1_000, "M": 1_000_000, "B": 1_000_000_000}
-    parts = _re.findall(r'[\d,.]+[KMB]?', text)
-    values: list[int] = []
-    for part in parts:
-        suffix = part[-1].upper() if part[-1].upper() in multipliers else ""
-        num_str = part[:-1] if suffix else part
-        num_str = num_str.replace(",", "")
-        try:
-            num = float(num_str)
-            if suffix:
-                num *= multipliers[suffix]
-            values.append(int(num))
-        except ValueError:
-            continue
-    if len(values) >= 2:
-        return values[0], values[1]
-    if len(values) == 1:
-        # ">1M" means lower=1M, upper=None
-        return values[0], None
-    return None, None
+    return _parse_metric_text(text, exact_single=False)
 
 
 @dataclass
