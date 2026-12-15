@@ -63,6 +63,7 @@ from .filters import FilterConfig, passes_filter
 from .media import MediaDownloader, MediaDownloadResult
 from .models import Ad, PageSearchResult
 from .proxy_pool import ProxyPool
+from .reporting import _search_counters
 from .url_parser import extract_page_id_from_url
 
 logger = logging.getLogger(__name__)
@@ -143,17 +144,7 @@ class MetaAdsCollector:
             for event_type, cb in callbacks.items():
                 self.event_emitter.on(event_type, cb)
 
-        # Collection statistics
-        self.stats: dict[str, Any] = {
-            "requests_made": 0,
-            "ads_collected": 0,
-            "duplicates_skipped": 0,
-            "filtered_out": 0,
-            "pages_fetched": 0,
-            "errors": 0,
-            "start_time": None,
-            "end_time": None,
-        }
+        self.stats: dict[str, Any] = {**_search_counters(), "start_time": None, "end_time": None}
 
     def search_pages(
         self,
@@ -363,6 +354,7 @@ class MetaAdsCollector:
         consecutive_empty_pages = 0
         collected = 0
         page_number = 0
+        self.stats.update(_search_counters(), end_time=None)
         search_completed = False
         had_parse_errors = False
         search_start_time = time.monotonic()
@@ -1187,7 +1179,7 @@ class MetaAdsCollector:
         return count
 
     def get_stats(self) -> dict[str, Any]:
-        """Get collection statistics."""
+        """Get statistics for the current or most recently started search."""
         stats = self.stats.copy()
 
         if stats["start_time"] and stats["end_time"]:

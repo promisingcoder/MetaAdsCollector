@@ -145,7 +145,9 @@ Stream lifecycle events as `(event_type, data)` tuples. Provides both ad data an
 
 #### `get_stats() -> dict[str, Any]`
 
-Return collection statistics including `requests_made`, `ads_collected`, `pages_fetched`, `errors`, `start_time`, `end_time`, `duration_seconds`, `ads_per_second`.
+Return statistics for the current or most recently started search. Each validated search resets the counters and clears the previous end time before emitting `collection_started`. The synchronous JSON export records these per-search counters in `metadata.stats`.
+
+Statistics include `requests_made`, `ads_collected`, `pages_fetched`, `errors`, `start_time`, `end_time`, `duration_seconds`, `ads_per_second`.
 
 #### `close() -> None`
 
