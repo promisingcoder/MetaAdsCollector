@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- The CLI now exits before collection when two active file options point to the same file. This prevents a report
+  from replacing exported ads, logs from corrupting an export, or an export from overwriting SQLite state (#6).
+
 ## [1.7.3] - 2026-12-04
 
 ### Fixed

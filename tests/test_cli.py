@@ -8,8 +8,11 @@ help output, missing required arguments, invalid output formats, and the
 from __future__ import annotations
 
 import io
+import json
+import os
 import subprocess
 import sys
+from itertools import combinations
 from unittest.mock import patch
 
 import pytest
@@ -129,6 +132,83 @@ class TestInvalidOutputFormat:
             assert result == 1, (
                 f"Expected exit code 1 for unsupported format .xlsx, got {result}"
             )
+
+
+class TestFileDestinations:
+    """Check the files each CLI mode will write before collection starts."""
+
+    @pytest.mark.parametrize(
+        ("first", "second"), list(combinations(["--output", "--report-file", "--state-file", "--log-file"], 2))
+    )
+    def test_conflicting_flags_fail_before_any_writes(self, tmp_path, monkeypatch, capsys, first, second):
+        shared = str(tmp_path / "shared.json")
+        args = ["prog", first, shared, second, shared, "--log-format", "json"]
+        if first != "--output":
+            args.extend(["-o", str(tmp_path / "ads.json")])
+        monkeypatch.setattr(sys, "argv", args)
+        with patch("meta_ads_collector.cli.MetaAdsCollector") as collector:
+            assert main() == 1
+            collector.assert_not_called()
+        message = json.loads(capsys.readouterr().err)["message"]
+        assert first in message and second in message
+        assert not list(tmp_path.iterdir())
+
+    def test_new_file_with_two_path_spellings(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        output = tmp_path / "new" / "ads.json"
+        args = ["prog", "-n", "0", "-o", str(output), "--report-file", "new/../new/ads.json"]
+        monkeypatch.setattr(sys, "argv", args)
+        assert main() == 1
+        assert not output.parent.exists()
+
+    @pytest.mark.parametrize("alias", ["relative", "symlink", "hardlink"])
+    def test_aliases_preserve_existing_data(self, tmp_path, monkeypatch, capsys, alias):
+        monkeypatch.chdir(tmp_path)
+        output = tmp_path / "ads.json"
+        output.write_bytes(b"existing data")
+        report = tmp_path / "report.json"
+        if alias == "relative":
+            report = output.relative_to(tmp_path)
+        else:
+            try:
+                if alias == "symlink":
+                    report.symlink_to(output)
+                else:
+                    os.link(output, report)
+            except OSError as exc:
+                pytest.skip(f"{alias} unavailable: {exc}")
+
+        monkeypatch.setattr(sys, "argv", ["prog", "-n", "0", "-o", str(output), "--report-file", str(report)])
+        assert main() == 1
+        error = capsys.readouterr().err
+        assert "--output" in error and "--report-file" in error
+        assert output.read_bytes() == b"existing data"
+
+    def test_page_search_checks_only_output_and_log(self, tmp_path, monkeypatch):
+        shared = str(tmp_path / "pages.json")
+        args = ["prog", "--search-pages", "Example", "-o", shared, "--report-file", shared, "--state-file", shared]
+        monkeypatch.setattr(sys, "argv", args)
+        with patch("meta_ads_collector.cli.MetaAdsCollector") as collector:
+            collector.return_value.__enter__.return_value.search_pages.return_value = []
+            assert main() == 0
+            collector.assert_called_once()
+            collector.reset_mock()
+            args.extend(["--log-file", shared])
+            assert main() == 1
+            collector.assert_not_called()
+
+    def test_distinct_files_work_through_module(self, tmp_path):
+        output, report, state, log = (tmp_path / name for name in ("ads.json", "report.json", "state.db", "run.log"))
+        result = subprocess.run(
+            [sys.executable, "-m", "meta_ads_collector", "-n", "0", "--no-proxy", "-o", str(output),
+             "--report-file", str(report), "--state-file", str(state), "--log-file", str(log)],
+            capture_output=True, text=True, timeout=30,
+        )
+        assert result.returncode == 0, result.stderr
+        assert json.loads(output.read_text(encoding="utf-8"))["ads"] == []
+        assert json.loads(report.read_text(encoding="utf-8"))["total_collected"] == 0
+        assert state.read_bytes().startswith(b"SQLite format 3")
+        assert log.stat().st_size > 0
 
 
 class TestModuleEntryPoint:
