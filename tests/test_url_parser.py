@@ -32,6 +32,16 @@ class TestExtractPageIdFromUrl:
         )
         assert extract_page_id_from_url(url) == "555555"
 
+    def test_ad_detail_url_does_not_identify_a_page(self):
+        assert extract_page_id_from_url("https://www.facebook.com/ads/library/?id=910001") is None
+        assert extract_page_id_from_url("m.facebook.com/ads/library?id=910001&country=US") is None
+        assert extract_page_id_from_url("https://www.facebook.com/ads/library/910001/") is None
+        assert extract_page_id_from_url("https://www.facebook.com/ads/library/?view_all_page_id=bad&id=910001") is None
+
+    def test_explicit_page_id_takes_priority_over_ad_archive_id(self):
+        url = "https://www.facebook.com/ads/library/?id=910001&view_all_page_id=810000"
+        assert extract_page_id_from_url(url) == "810000"
+
     # -- Profile URLs --
 
     def test_profile_url_with_id(self):
@@ -188,6 +198,14 @@ class TestCollectorPageMethods:
         call_kwargs = collector.client.search_ads.call_args
         assert call_kwargs is not None
         assert call_kwargs[1]["page_ids"] == ["99999"]
+
+    def test_collect_by_page_url_does_not_search_by_ad_archive_id(self):
+        from meta_ads_collector.collector import MetaAdsCollector
+
+        collector = MetaAdsCollector.__new__(MetaAdsCollector)
+        with patch.object(collector, "collect_by_page_id") as collect:
+            assert list(collector.collect_by_page_url("https://www.facebook.com/ads/library/?id=910001")) == []
+            collect.assert_not_called()
 
     def test_collect_by_page_url_vanity_returns_empty(self):
         from meta_ads_collector.collector import MetaAdsCollector
