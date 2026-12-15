@@ -1018,6 +1018,8 @@ class MetaAdsCollector:
         indent: int = 2,
         filter_config: Optional[FilterConfig] = None,
         dedup_tracker: Optional[DeduplicationTracker] = None,
+        *,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
     ) -> int:
         """
         Collect ads and save to a JSON file.
@@ -1028,6 +1030,7 @@ class MetaAdsCollector:
             indent: JSON indentation
             filter_config: Optional client-side filter configuration
             dedup_tracker: Optional deduplication tracker to skip already-seen ads
+            progress_callback: Optional keyword-only callback(collected, total) passed to search()
             ... (other args same as search)
 
         Returns:
@@ -1045,6 +1048,7 @@ class MetaAdsCollector:
             sort_by=sort_by,
             max_results=max_results,
             page_size=page_size,
+            progress_callback=progress_callback,
             filter_config=filter_config,
             dedup_tracker=dedup_tracker,
         ):

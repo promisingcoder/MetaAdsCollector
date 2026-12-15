@@ -554,13 +554,16 @@ class AsyncMetaAdsCollector:
         indent: int = 2,
         filter_config: FilterConfig | None = None,
         dedup_tracker: DeduplicationTracker | None = None,
+        *,
+        progress_callback: Callable[[int, int], None] | None = None,
     ) -> int:
-        """Collect ads and save to JSON (async version)."""
+        """Save ads to JSON, forwarding the optional synchronous progress callback to search()."""
         ads_dicts: list[dict[str, Any]] = []
         async for ad in self.search(
             query=query, country=country, ad_type=ad_type,
             status=status, search_type=search_type, page_ids=page_ids,
             sort_by=sort_by, max_results=max_results, page_size=page_size,
+            progress_callback=progress_callback,
             filter_config=filter_config, dedup_tracker=dedup_tracker,
         ):
             ads_dicts.append(ad.to_dict(include_raw=include_raw))

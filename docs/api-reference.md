@@ -80,9 +80,9 @@ If a `progress_callback` raises, its exception propagates to the caller and the 
 
 Same as `search()` but returns all results as a list.
 
-#### `collect_to_json(output_path, ..., include_raw, indent) -> int`
+#### `collect_to_json(output_path, ..., include_raw, indent, filter_config, dedup_tracker, *, progress_callback=None) -> int`
 
-Collect ads and save to a JSON file. Returns the number of ads collected. All search parameters from `search()` are accepted.
+Collect ads and save to a JSON file. Returns the number of ads collected. All search parameters from `search()` are accepted. Both JSON methods pass the keyword-only `progress_callback` to `search()`. The callback is synchronous even for the async exporter. It receives the accepted ad count and the requested limit, or `-1` when no limit was supplied. A callback exception propagates before the destination is written.
 
 Additional parameters:
 
