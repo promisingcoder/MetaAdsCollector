@@ -247,7 +247,7 @@ class Store:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             self.settle_cancelled(job_id, db)
-            row = db.execute("SELECT state,owner,lease FROM jobs WHERE id=?", (job_id,)).fetchone()
+            row = db.execute("SELECT state,schedule_id FROM jobs WHERE id=?", (job_id,)).fetchone()
             if row is None:
                 raise MCPError("not_found", "Unknown job")
             if action == "cancel":
@@ -263,6 +263,19 @@ class Store:
             elif action == "resume":
                 if row[0] not in ("PAUSED", "CANCELLED", "FAILED"):
                     raise MCPError("invalid_state", "Only paused, cancelled or failed jobs can resume")
+                if row["schedule_id"] is not None:
+                    # Share due()'s write transaction boundary so neither operation can
+                    # start a second run between checking the schedule and queuing this job.
+                    schedule_id = row["schedule_id"]
+                    pending = db.execute(
+                        """SELECT 1 FROM jobs WHERE schedule_id=? AND id<>?
+                        AND state IN ('QUEUED','RUNNING','PAUSED') LIMIT 1""",
+                        (schedule_id, job_id),
+                    ).fetchone()
+                    if pending:
+                        raise MCPError("job_active", "Another run of this monitor is still pending")
+                    # An older retry may follow a completed successor. Make due() wait for it.
+                    db.execute("UPDATE schedules SET active_job=? WHERE id=?", (job_id, schedule_id))
                 db.execute(
                     """UPDATE jobs SET cancel=0,state='QUEUED',error=NULL,recovery='checkpoint_replay_with_dedup',
                             updated=? WHERE id=?""",
