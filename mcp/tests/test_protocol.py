@@ -105,3 +105,44 @@ async def test_failed_webhook_sets_error_flag_and_retains_export(service, stored
         assert result.is_error
         assert result.structured_content["webhook"]["failed"] > 0
         assert result.structured_content["path"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("rows", "strict", "expected"),
+    [
+        ([False], True, []),
+        ([False, True], True, [True]),
+        ([True, False], True, [True]),
+        ([False, True], False, [False]),
+    ],
+)
+async def test_search_filters_before_marking_seen_and_emitting_events(service, monkeypatch, rows, strict, expected):
+    from meta_ads_collector.client import MetaAdsClient
+
+    def page(self, **kwargs):
+        index = int(kwargs["cursor"] or 0)
+        row = {"ad_archive_id": "910001"}
+        if rows[index]:
+            row["impressions"] = {"lower_bound": 101, "upper_bound": 200}
+        return {"ads": [row]}, str(index + 1) if index + 1 < len(rows) else None
+
+    monkeypatch.setattr(MetaAdsClient, "search_ads", page)
+    filters = {"min_impressions": 100}
+    if strict:
+        filters["missing_data"] = "exclude"
+    search = {"query": "fixture", "filters": filters, "rate_limit_delay": 0, "jitter": 0}
+    async with Client(create_server(service)) as client:
+        response = await client.call_tool("search", {"search": search})
+        assert not response.is_error
+        data = response.structured_content
+        job_id = data["result_set_id"]
+        assert data["job"]["state"] == "COMPLETED"
+        assert data["job"]["count"] == data["job"]["stats"]["ads_collected"] == len(expected)
+        saved = await client.call_tool("results", {"result_set_id": job_id, "filters": filters, "view": "raw"})
+        assert not saved.is_error
+        assert ["impressions" in ad["api_fields"] for ad in saved.structured_content["ads"]] == expected
+        history = await client.call_tool("jobs", {"action": "events", "job_ids": [job_id]})
+        events = history.structured_content["events"][job_id]
+        assert [e["data"]["ad_id"] for e in events if e["kind"] == "ad_collected"] == ["910001"] * len(expected)
+        assert [e["data"]["total_ads"] for e in events if e["kind"] == "collection_finished"] == [len(expected)]
