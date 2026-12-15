@@ -599,13 +599,13 @@ def main() -> int:
     """Main entry point."""
     args = parse_args()
     log_level = "DEBUG" if args.verbose else "INFO"
-    _setup_logging(
-        level=log_level,
-        fmt=getattr(args, "log_format", "text"),
-        log_file=getattr(args, "log_file", None),
-    )
-
     logger = logging.getLogger(__name__)
+    try:
+        _setup_logging(level=log_level, fmt=args.log_format, log_file=args.log_file)
+    except OSError as exc:
+        # setup_logging installs the formatted stderr handler before opening the file.
+        logger.error("Cannot open --log-file %s: %s", args.log_file, exc)
+        return 1
 
     # Reject an impossible date before any network request or export
     try:

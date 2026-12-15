@@ -321,6 +321,31 @@ class TestSetupLogging:
 class TestLoggingCLIFlags:
     """Tests for --log-format and --log-file CLI flags."""
 
+    @pytest.mark.parametrize("fmt", ["text", "json"])
+    @pytest.mark.parametrize("invalid_parent", [True, False])
+    def test_cli_log_setup_failure(self, tmp_path, monkeypatch, capsys, fmt, invalid_parent):
+        from meta_ads_collector.cli import main
+
+        output = tmp_path / "ads.json"
+        output.write_bytes(b"existing export")
+        parent = tmp_path / "plain-file"
+        parent.write_bytes(b"existing file")
+        target = parent / "run.log" if invalid_parent else tmp_path
+        argv = ["prog", "-n", "0", "-o", str(output), "--log-file", str(target), "--log-format", fmt]
+        monkeypatch.setattr(sys, "argv", argv)
+        with patch("meta_ads_collector.cli.MetaAdsCollector") as collector:
+            assert main() == 1
+            collector.assert_not_called()
+        error = capsys.readouterr().err
+        assert "Traceback" not in error
+        if fmt == "json":
+            record = json.loads(error)
+            assert record["level"] == "ERROR"
+            error = record["message"]
+        assert "--log-file" in error
+        assert output.read_bytes() == b"existing export"
+        assert parent.read_bytes() == b"existing file"
+
     def test_log_format_text_default(self):
         """--log-format should default to text."""
         from meta_ads_collector.cli import parse_args
