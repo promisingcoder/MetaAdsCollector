@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any, Optional
 
 from . import MetaAdsCollector
+from .collector import _validate_country, _validate_max_results
+from .exceptions import InvalidParameterError
 from .exports import CSV_COLUMNS, ad_to_csv_row
 from .logging_config import setup_logging as _setup_logging
 from .models import Ad
@@ -634,6 +636,15 @@ def main() -> int:
 
     if getattr(args, "since_last_run", False) and not getattr(args, "state_file", None):
         logger.error("--since-last-run requires --state-file PATH")
+        return 1
+
+    # Streaming writers open their destinations before the search generator
+    # starts. Check its inputs before opening files or resolving page names.
+    try:
+        _validate_country(args.country.upper())
+        _validate_max_results(args.max_results)
+    except InvalidParameterError as exc:
+        logger.error("Collection failed: %s", exc)
         return 1
 
     # Create collector

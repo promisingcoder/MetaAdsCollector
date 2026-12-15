@@ -68,6 +68,24 @@ from .url_parser import extract_page_id_from_url
 logger = logging.getLogger(__name__)
 
 
+def _validate_country(country: str) -> None:
+    if not country or len(country) != 2 or not country.isalpha():
+        raise InvalidParameterError(
+            "country", country, "a 2-letter ISO 3166-1 alpha-2 code (e.g. 'US', 'EG')"
+        )
+
+
+def _validate_max_results(max_results: Optional[int]) -> None:
+    if max_results is not None and (
+        isinstance(max_results, bool)
+        or not isinstance(max_results, int)
+        or max_results < 0
+    ):
+        raise InvalidParameterError(
+            "max_results", max_results, "a non-negative integer or None"
+        )
+
+
 class MetaAdsCollector:
     """
     High-level collector for Meta Ad Library ads.
@@ -304,10 +322,7 @@ class MetaAdsCollector:
             raise InvalidParameterError("search_type", search_type, VALID_SEARCH_TYPES)
         if sort_by not in VALID_SORT_MODES:
             raise InvalidParameterError("sort_by", sort_by, VALID_SORT_MODES)
-        if not country or len(country) != 2 or not country.isalpha():
-            raise InvalidParameterError(
-                "country", country, "a 2-letter ISO 3166-1 alpha-2 code (e.g. 'US', 'EG')"
-            )
+        _validate_country(country)
 
     def search(
         self,
@@ -348,14 +363,7 @@ class MetaAdsCollector:
 
         country = country.upper()
         self._validate_params(ad_type, status, search_type, sort_by, country)
-        if max_results is not None and (
-            isinstance(max_results, bool)
-            or not isinstance(max_results, int)
-            or max_results < 0
-        ):
-            raise InvalidParameterError(
-                "max_results", max_results, "a non-negative integer or None"
-            )
+        _validate_max_results(max_results)
 
         self.stats["start_time"] = datetime.now(timezone.utc)
         cursor = None
