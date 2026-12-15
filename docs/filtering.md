@@ -6,7 +6,7 @@
 
 All enabled filters use **AND logic** -- an ad must satisfy every non-None filter to be included. Filters default to `None` (disabled).
 
-**Missing data policy:** If a filter is set but the ad lacks the corresponding data (e.g., `min_impressions=1000` but `ad.impressions is None`), the ad is **included**. This prevents silently dropping ads with incomplete data.
+By default, missing metric bounds, delivery start times, platforms and languages pass the corresponding filter. Set `FilterConfig(missing_data="exclude", min_impressions=1000)` to require an impression upper bound of at least 1,000. An excluded row leaves its ad ID available for a later qualifying row. The same policy applies to MCP searches and stored results.
 
 ## FilterConfig fields
 

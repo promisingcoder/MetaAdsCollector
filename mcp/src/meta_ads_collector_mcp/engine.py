@@ -29,20 +29,6 @@ def restore(record: dict) -> Ad:
 
 
 def matches(ad: Ad, filters: Filters) -> bool:
-    if filters.missing_data == "exclude":
-        required = []
-        for stem in ("impressions", "spend"):
-            for prefix, bound in (("min", "upper_bound"), ("max", "lower_bound")):
-                if getattr(filters, f"{prefix}_{stem}") is not None:
-                    metric = getattr(ad, stem)
-                    required.append(metric is not None and getattr(metric, bound) is not None)
-        if filters.start_date is not None or filters.end_date is not None:
-            required.append(ad.delivery_start_time is not None)
-        for field in ("publisher_platforms", "languages"):
-            if getattr(filters, field) is not None:
-                required.append(bool(getattr(ad, field)))
-        if not all(required):
-            return False
     return passes_filter(ad, filters.core())
 
 
@@ -138,7 +124,7 @@ class Run:
             return response
 
         self.collector.client.search_ads = checkpointed
-        # Wrapper filtering supplies explicit strict-missing semantics; the core still handles parsing and pagination.
+        # Apply the full filter before the collector marks IDs seen and emits ad_collected.
         self.iterator = self.collector.search(
             query=self.search.query,
             country=self.search.country,
@@ -209,9 +195,6 @@ class Run:
                     return self.close("LIMIT_REACHED")
                 ad = next(self.iterator)
                 self.check_budget()
-                if not matches(ad, self.search.filters):
-                    self.collector.stats["filtered_out"] += 1
-                    continue
                 if self.store.save_ad(self.job_id, self.owner, ad.to_dict()):
                     added += 1
                 self.store.update(self.job_id, self.owner, stats=self.stats())

@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from typing import Literal
 
 from .models import Ad
 
@@ -21,7 +22,7 @@ logger = logging.getLogger(__name__)
 class FilterConfig:
     """Configuration for client-side ad filtering.
 
-    Every field defaults to ``None`` (disabled).  When a filter field is
+    Every criterion defaults to ``None`` (disabled).  When a filter field is
     set, the ad must satisfy it to pass.  All enabled filters are ANDed
     together: an ad passes only if it satisfies *every* non-None criterion.
 
@@ -38,11 +39,9 @@ class FilterConfig:
         The same logic applies to spend filters.
 
     Missing data policy:
-        If a filter is set but the ad lacks the corresponding data
-        (e.g. ``min_impressions=1000`` but ``ad.impressions is None``),
-        the ad is **included** (passes the filter).  Rationale: excluding
-        ads with missing data would silently drop results; users who want
-        strict filtering can post-process.
+        Missing metric bounds, dates, platforms and languages pass by default.
+        Set ``missing_data="exclude"`` to require the data used by each enabled
+        criterion. Media presence checks always use the available assets.
     """
 
     min_impressions: int | None = None
@@ -56,12 +55,14 @@ class FilterConfig:
     languages: list[str] | None = field(default=None)
     has_video: bool | None = None
     has_image: bool | None = None
+    missing_data: Literal["include", "exclude"] = "include"
 
     def is_empty(self) -> bool:
         """Return ``True`` when no filters are configured."""
         return all(
             getattr(self, f.name) is None
             for f in self.__dataclass_fields__.values()
+            if f.name != "missing_data"
         )
 
 
@@ -80,8 +81,24 @@ def passes_filter(ad: Ad, config: FilterConfig) -> bool:
     if config.is_empty():
         return True
 
+    if config.missing_data == "exclude":
+        # A minimum tests the upper bound and a maximum tests the lower bound.
+        for metric, minimum, maximum in (
+            (ad.impressions, config.min_impressions, config.max_impressions),
+            (ad.spend, config.min_spend, config.max_spend),
+        ):
+            if minimum is not None and (metric is None or metric.upper_bound is None):
+                return False
+            if maximum is not None and (metric is None or metric.lower_bound is None):
+                return False
+        if (config.start_date is not None or config.end_date is not None) and ad.delivery_start_time is None:
+            return False
+        if config.publisher_platforms is not None and not ad.publisher_platforms:
+            return False
+        if config.languages is not None and not ad.languages:
+            return False
+
     # -- Impression filters --
-    # If impressions data is missing, include the ad (missing data policy)
     if (
         config.min_impressions is not None
         and ad.impressions is not None
@@ -152,7 +169,6 @@ def passes_filter(ad: Ad, config: FilterConfig) -> bool:
             ad_platforms = {p.lower() for p in ad.publisher_platforms}
             if not requested.intersection(ad_platforms):
                 return False
-        # Missing platforms data -> include
 
     # -- Language filter --
     if config.languages is not None:
@@ -161,7 +177,6 @@ def passes_filter(ad: Ad, config: FilterConfig) -> bool:
             ad_langs = {lang.lower() for lang in ad.languages}
             if not requested_langs.intersection(ad_langs):
                 return False
-        # Missing languages -> include
 
     # -- has_video filter --
     if config.has_video is not None:

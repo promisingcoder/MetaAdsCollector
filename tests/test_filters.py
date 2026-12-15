@@ -75,6 +75,28 @@ class TestFilterConfig:
         fc = FilterConfig()
         assert fc.is_empty() is True
 
+    @pytest.mark.parametrize(
+        ("criteria", "available"),
+        [
+            ({"min_impressions": 0}, {"impressions_upper": 0}),
+            ({"max_impressions": 0}, {"impressions_lower": 0}),
+            ({"min_spend": 0}, {"spend_upper": 0}),
+            ({"max_spend": 0}, {"spend_lower": 0}),
+            ({"start_date": datetime(2024, 1, 1)}, {"delivery_start": datetime(2024, 1, 1)}),
+            ({"end_date": datetime(2024, 1, 1)}, {"delivery_start": datetime(2024, 1, 1)}),
+            ({"publisher_platforms": ["facebook"]}, {"platforms": ["facebook"]}),
+            ({"languages": ["en"]}, {"languages": ["en"]}),
+        ],
+    )
+    def test_missing_data_policy_only_requires_the_selected_values(self, criteria, available):
+        assert passes_filter(_make_ad(), FilterConfig(**criteria))
+        strict = FilterConfig(missing_data="exclude", **criteria)
+        assert not passes_filter(_make_ad(), strict)
+        assert passes_filter(_make_ad(**available), strict)
+
+    def test_missing_data_policy_alone_is_not_a_filter(self):
+        assert FilterConfig(missing_data="exclude").is_empty()
+
     def test_non_empty_with_min_impressions(self):
         fc = FilterConfig(min_impressions=100)
         assert fc.is_empty() is False

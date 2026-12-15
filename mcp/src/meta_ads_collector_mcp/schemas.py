@@ -54,7 +54,7 @@ class Filters(Contract):
         return self
 
     def core(self) -> FilterConfig:
-        return FilterConfig(**self.model_dump(exclude={"missing_data"}))
+        return FilterConfig(**self.model_dump())
 
 
 class Search(Contract):

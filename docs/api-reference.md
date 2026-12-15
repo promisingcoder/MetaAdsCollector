@@ -442,7 +442,7 @@ Normalized ad schema for the fields parsed by this package. Meta may omit fields
 
 ### class FilterConfig
 
-Client-side ad filtering configuration. All fields default to `None` (disabled). All enabled filters are ANDed together.
+Each filter criterion defaults to `None` (disabled). An ad must satisfy every enabled criterion.
 
 | Field | Type | Description |
 |---|---|---|
@@ -457,6 +457,7 @@ Client-side ad filtering configuration. All fields default to `None` (disabled).
 | `languages` | `list[str] \| None` | Required languages (at least one must match) |
 | `has_video` | `bool \| None` | Whether ad must (True) or must not (False) have video |
 | `has_image` | `bool \| None` | Whether ad must (True) or must not (False) have image |
+| `missing_data` | `str` | How to handle missing values for enabled criteria. Defaults to `"include"`. Use `"exclude"` to require those values. |
 
 #### `is_empty() -> bool`
 
@@ -466,7 +467,7 @@ Returns `True` when no filters are configured.
 
 Test whether an ad passes all criteria in a FilterConfig. Returns `True` if the ad satisfies every enabled filter.
 
-**Missing data policy:** If a filter is set but the ad lacks the corresponding data, the ad is included (passes the filter).
+The missing-data policy applies to impression and spend bounds, delivery start times, platforms and languages. For example, a minimum spend filter requires an upper bound when `missing_data="exclude"`. A known bound of zero counts as present.
 
 ---
 
