@@ -7,6 +7,10 @@ from pathlib import Path
 
 import yaml
 
+LIVE_JOBS = {"live-connectivity", "live-proxy", "live-meta", "mcp-live"}
+LIVE_GATE = "github.event_name == 'workflow_dispatch' && inputs.authorize_live"
+PUBLISH_GATE = "github.event_name == 'workflow_dispatch' && inputs.authorize_live_and_publish"
+
 
 def repository_text(relative):
     sdist = os.environ.get("METAADS_AUDIT_SDIST")
@@ -34,23 +38,55 @@ def workflow(name):
 def test_every_branch_push_runs_ci_but_tag_push_does_not_duplicate_release_ci():
     events = workflow("ci")["on"]
     assert events["push"] == {"branches": ["**"]}
-    assert "pull_request" in events
-    assert "workflow_dispatch" in events
-    assert "workflow_call" in events
+    assert set(events) == {"push", "pull_request", "workflow_dispatch", "workflow_call"}
+    assert not events["pull_request"]
 
 
-def test_published_releases_keep_full_validation_and_private_proxy_forwarding():
+def test_live_jobs_require_explicit_manual_authorization():
+    ci = workflow("ci")
+    for event in ("workflow_dispatch", "workflow_call"):
+        option = ci["on"][event]["inputs"]["authorize_live"]
+        assert option["type"] == "boolean" and option["default"] == "false"
+    for name in LIVE_JOBS:
+        assert ci["jobs"][name]["if"] == LIVE_GATE
+
+
+def test_offline_checks_stay_independent_of_live_jobs():
+    jobs = workflow("ci")["jobs"]
+    offline = set(jobs) - LIVE_JOBS
+    assert {"quality", "test", "distribution", "mcp-tests", "mcp-distribution"} <= offline
+    for name in offline:
+        job = jobs[name]
+        assert "if" not in job
+        needs = job.get("needs", [])
+        assert LIVE_JOBS.isdisjoint([needs] if isinstance(needs, str) else needs)
+        assert "METAADS_CI_PROXY" not in str(job)
+        for step in job["steps"]:
+            command = step.get("run", "")
+            assert not re.search(r"--(?:live|run-integration|run-mcp-live)\b", command)
+    assert '-m "not integration"' in str(jobs["test"]["steps"])
+    assert '-m "not mcp_live"' in str(jobs["mcp-tests"]["steps"])
+
+
+def test_publication_requires_authorized_live_validation():
     publishing = workflow("publish")
+    assert set(publishing["on"]) == {"release", "workflow_dispatch"}
     assert publishing["on"]["release"]["types"] == ["published"]
+    option = publishing["on"]["workflow_dispatch"]["inputs"]["authorize_live_and_publish"]
+    assert option["type"] == "boolean" and option["default"] == "false"
     validate = publishing["jobs"]["validate"]
     assert validate["uses"] == "./.github/workflows/ci.yml"
-    assert validate["secrets"]["METAADS_CI_PROXY"] == "${{ secrets.METAADS_CI_PROXY }}"
+    assert validate["with"]["authorize_live"] == "${{ " + PUBLISH_GATE + " }}"
+    assert validate["secrets"]["METAADS_CI_PROXY"] == "${{ " + PUBLISH_GATE + " && secrets.METAADS_CI_PROXY || '' }}"
     assert publishing["jobs"]["publish"]["needs"] == "validate"
+    assert publishing["jobs"]["verify-published"]["needs"] == "publish"
+    for name in ("publish", "verify-published"):
+        assert publishing["jobs"][name]["if"] == PUBLISH_GATE
 
 
 def test_live_failures_remain_blocking_and_mcp_live_runs_after_core_live():
     jobs = workflow("ci")["jobs"]
-    for name in ("live-connectivity", "live-proxy", "live-meta", "mcp-live"):
+    for name in LIVE_JOBS:
         job = jobs[name]
         assert job.get("continue-on-error", "false") == "false"
         assert job["env"]["METAADS_CI_PROXY"] == "${{ secrets.METAADS_CI_PROXY }}"

@@ -3,14 +3,22 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      authorize_live_and_publish:
+        description: "I am authorized to run live Meta checks and publish this ref to PyPI"
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   validate:
     uses: ./.github/workflows/ci.yml
+    with:
+      authorize_live: ${{ github.event_name == 'workflow_dispatch' && inputs.authorize_live_and_publish }}
     secrets:
-      METAADS_CI_PROXY: ${{ secrets.METAADS_CI_PROXY }}
+      METAADS_CI_PROXY: ${{ github.event_name == 'workflow_dispatch' && inputs.authorize_live_and_publish && secrets.METAADS_CI_PROXY || '' }}
   publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.authorize_live_and_publish
     needs: validate
     runs-on: ubuntu-latest
     environment: pypi
@@ -25,6 +33,7 @@ jobs:
       - name: Publish validated artifacts with Trusted Publishing
         uses: pypa/gh-action-pypi-publish@release/v1
   verify-published:
+    if: github.event_name == 'workflow_dispatch' && inputs.authorize_live_and_publish
     needs: publish
     runs-on: macos-latest
     timeout-minutes: 30

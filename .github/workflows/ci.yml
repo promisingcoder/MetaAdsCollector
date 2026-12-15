@@ -4,7 +4,16 @@ on:
     branches: ["**"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      authorize_live:
+        description: "I am authorized to run live Meta checks for this ref"
+        type: boolean
+        default: false
   workflow_call:
+    inputs:
+      authorize_live:
+        type: boolean
+        default: false
     secrets:
       METAADS_CI_PROXY:
         required: false
@@ -73,6 +82,7 @@ jobs:
           name: distribution-tests
           path: ci-results/
   live-proxy:
+    if: github.event_name == 'workflow_dispatch' && inputs.authorize_live
     needs: [distribution]
     runs-on: macos-latest
     timeout-minutes: 10
@@ -96,6 +106,7 @@ jobs:
           name: live-proxy-tests
           path: ci-results/
   live-connectivity:
+    if: github.event_name == 'workflow_dispatch' && inputs.authorize_live
     needs: [quality, test, distribution]
     runs-on: macos-latest
     timeout-minutes: 5
@@ -161,6 +172,7 @@ jobs:
           name: mcp-wheel-tests
           path: mcp/test-results/
   mcp-live:
+    if: github.event_name == 'workflow_dispatch' && inputs.authorize_live
     needs: [mcp-distribution, live-meta]
     runs-on: macos-latest
     timeout-minutes: 20
@@ -183,6 +195,7 @@ jobs:
           name: mcp-live-tests
           path: mcp/test-results/
   live-meta:
+    if: github.event_name == 'workflow_dispatch' && inputs.authorize_live
     needs: [live-connectivity]
     runs-on: macos-latest
     timeout-minutes: 30
