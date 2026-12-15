@@ -36,6 +36,30 @@ def test_console_print_escapes_text_not_supported_by_console() -> None:
     assert output.getvalue() == r"M\xfcnchen \U0001f408" + "\n"
 
 
+@pytest.mark.parametrize("extension", ["json", "csv", "jsonl"])
+@pytest.mark.parametrize(("flag", "value"), [("--max-results", "-1"), ("--country", "USA")])
+def test_invalid_collection_arguments_preserve_files(tmp_path, monkeypatch, capsys, extension, flag, value):
+    output = tmp_path / ("previous." + extension)
+    output.write_bytes(b"previous export")
+    state = tmp_path / "state.db"
+    argv = ["prog", "-n", "0", flag, value, "-o", str(output), "--state-file", str(state)]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert main() == 1
+    assert flag[2:].replace("-", "_") in capsys.readouterr().err
+    assert output.read_bytes() == b"previous export"
+    assert not state.exists()
+
+
+def test_invalid_limit_stops_before_page_resolution(tmp_path, monkeypatch):
+    output = tmp_path / "new" / "ads.jsonl"
+    argv = ["prog", "--page-name", "Example", "-n", "-1", "-o", str(output)]
+    monkeypatch.setattr(sys, "argv", argv)
+    with patch("meta_ads_collector.cli.MetaAdsCollector.search_pages", return_value=[]) as lookup:
+        assert main() == 1
+        lookup.assert_not_called()
+    assert not output.parent.exists()
+
+
 class TestArgParsing:
     """Verify that argparse defaults and flag combinations work."""
 
